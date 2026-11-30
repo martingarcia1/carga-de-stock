@@ -280,9 +280,14 @@ const PuntoVenta = () => {
                                 </Button>
                             )}
                             {!factura && (
-                                <Button variant="outline" onClick={() => imprimirComprobante(v, config || {})} className="gap-2">
-                                    <Printer size={16} /> Ticket sin factura
-                                </Button>
+                                <>
+                                    <Button variant="outline" onClick={() => imprimirComprobante(v, config || {}, 'presupuesto')} className="gap-2">
+                                        <Printer size={16} /> Presupuesto
+                                    </Button>
+                                    <Button variant="outline" onClick={() => imprimirComprobante(v, config || {}, 'venta')} className="gap-2">
+                                        <Printer size={16} /> Comprobante de venta
+                                    </Button>
+                                </>
                             )}
                             <Button variant="secondary" onClick={nuevaVenta} className="gap-2">
                                 <ShoppingBag size={16} /> Nueva venta

@@ -61,7 +61,7 @@ export const generarPdf = async (c) => {
 
     const dibujar = (doc) => {
         let y = M + 2;
-        const fuente = (tam, negrita = false) => { doc.setFont('courier', negrita ? 'bold' : 'normal'); doc.setFontSize(tam); };
+        const fuente = (tam, negrita = false) => { doc.setFont('helvetica', negrita ? 'bold' : 'normal'); doc.setFontSize(tam); };
         const alto = (tam) => tam * 0.42;
         const centrado = (texto, tam = 8, negrita = false) => {
             fuente(tam, negrita);

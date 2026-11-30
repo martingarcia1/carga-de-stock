@@ -1,66 +1,95 @@
-import { formatMoney, formatFechaHora, labelMedioPago, letraComprobante } from './format';
+import { formatMoney, formatFechaHora, labelMedioPago } from './format';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
- * Abre una ventana con el comprobante de la venta listo para imprimir (formato ticket 80mm).
- * Si la factura fue emitida en ARCA muestra tipo, número y CAE; si no, se imprime como
- * "Comprobante no válido como factura".
+ * Estilos de ticket para impresora térmica de 80 mm (72 mm imprimibles).
+ * Letra sin serifa, grande y en negrita: en papel térmico el trazo fino (Courier) sale gris y cuesta leerlo.
+ * El ticket de la factura (TicketFactura.jsx) usa los mismos criterios.
  */
-export const imprimirComprobante = (venta, config = {}) => {
+export const ESTILOS_TICKET = `
+    @page { size: 80mm auto; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; background: #fff; }
+    .ticket {
+        width: 72mm; margin: 0 auto; padding: 3mm 2mm 6mm;
+        font-family: Arial, Helvetica, sans-serif; font-size: 14px; font-weight: 600;
+        line-height: 1.3; color: #000;
+    }
+    .c { text-align: center; }
+    .r { text-align: right; white-space: nowrap; }
+    .negocio { font-size: 20px; font-weight: 900; text-align: center; letter-spacing: .5px; }
+    .titulo { font-size: 22px; font-weight: 900; text-align: center; margin-top: 2px; }
+    .aviso { font-size: 13px; font-weight: 700; text-align: center; border: 2px solid #000; padding: 2px 4px; margin: 4px 0; }
+    .grande { font-size: 16px; font-weight: 800; }
+    .chico { font-size: 12px; font-weight: 600; }
+    .seccion { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 2px; }
+    .sep { border: 0; border-top: 2px solid #000; margin: 6px 0; }
+    .sep-fino { border: 0; border-top: 1px dashed #000; margin: 5px 0; }
+    .fila { display: flex; justify-content: space-between; gap: 8px; }
+    .item { margin-bottom: 5px; }
+    .item-nombre { font-weight: 800; }
+    .total { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; font-size: 22px; font-weight: 900; margin: 4px 0; }
+    .total span:last-child { margin-left: auto; }
+`;
+
+/**
+ * Ticket sin validez fiscal de una venta, para la tiquetera de 80 mm.
+ *   tipo = 'presupuesto' → "PRESUPUESTO": precios y total, sin datos de pago.
+ *   tipo = 'venta'       → "COMPROBANTE DE VENTA": incluye medio de pago y lo cobrado.
+ * Ambos aclaran "No válido como factura".
+ */
+export const imprimirComprobante = (venta, config = {}, tipo = 'venta') => {
     const m = venta.moneda;
-    const facturada = venta.facturaEstado === 'Emitida';
-    const letra = letraComprobante(venta.tipoComprobante);
-    const numero = facturada
-        ? `${String(venta.puntoVenta).padStart(5, '0')}-${String(venta.numeroComprobante).padStart(8, '0')}`
-        : `Venta #${venta.id}`;
+    const esPresupuesto = tipo === 'presupuesto';
+    const titulo = esPresupuesto ? 'PRESUPUESTO' : 'COMPROBANTE DE VENTA';
+    const numero = `N° ${String(venta.id).padStart(6, '0')}`;
 
-    const filas = venta.items.map(i => `
-        <tr>
-            <td>${i.cantidad} x ${esc(i.descripcion)}${i.sku ? `<br><small>${esc(i.sku)}</small>` : ''}
-                ${i.descuento > 0 ? `<br><small>Desc. ${formatMoney(i.descuento, m)}${i.descuentoMotivo ? ` (${esc(i.descuentoMotivo)})` : ''}</small>` : ''}
-            </td>
-            <td class="r">${formatMoney(i.subtotal, m)}</td>
-        </tr>`).join('');
+    const items = venta.items.map(i => `
+        <div class="item">
+            <div class="item-nombre">${esc(i.descripcion)}</div>
+            ${i.sku ? `<div class="chico">Cód. ${esc(i.sku)}</div>` : ''}
+            <div class="fila"><span>${i.cantidad} x ${formatMoney(i.precioUnitario, m)}</span><span class="r">${formatMoney(i.precioUnitario * i.cantidad, m)}</span></div>
+            ${i.descuento > 0 ? `<div class="fila"><span>Descuento${i.descuentoMotivo ? ` (${esc(i.descuentoMotivo)})` : ''}</span><span class="r">-${formatMoney(i.descuento, m)}</span></div>` : ''}
+        </div>`).join('');
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(numero)}</title>
-    <style>
-        body { font-family: 'Courier New', monospace; font-size: 12px; width: 76mm; margin: 0 auto; padding: 8px; color: #000; }
-        h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
-        .c { text-align: center; } .r { text-align: right; white-space: nowrap; }
-        table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 2px 0; }
-        hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
-        .tot td { font-weight: bold; font-size: 14px; }
-        .letra { font-size: 22px; font-weight: bold; border: 2px solid #000; display: inline-block; padding: 0 8px; }
-        small { font-size: 10px; }
-    </style></head><body>
-        <h1>${esc(config.razonSocial || 'MarcelÖ Chavan')}</h1>
-        ${config.cuit ? `<div class="c">CUIT ${esc(config.cuit)}</div>` : ''}
-        ${config.domicilioComercial ? `<div class="c">${esc(config.domicilioComercial)}</div>` : ''}
-        <hr>
-        <div class="c">${facturada ? `<span class="letra">${letra}</span><br>FACTURA ${letra}` : 'COMPROBANTE NO VÁLIDO COMO FACTURA'}</div>
-        <div class="c">${esc(numero)}</div>
-        <div class="c">${formatFechaHora(venta.fecha)}</div>
-        <hr>
-        ${venta.clienteNombre || venta.clienteDocNro ? `<div>Cliente: ${esc(venta.clienteNombre || '')} ${venta.clienteDocNro ? `(${esc(venta.clienteDocTipo || 'Doc')} ${esc(venta.clienteDocNro)})` : ''}</div><hr>` : ''}
-        <table>${filas}</table>
-        <hr>
-        <table>
-            <tr><td>Subtotal</td><td class="r">${formatMoney(venta.subtotal, m)}</td></tr>
-            ${venta.descuento > 0 ? `<tr><td>Descuentos</td><td class="r">-${formatMoney(venta.descuento, m)}</td></tr>` : ''}
-            ${facturada && letra === 'A' ? `
-                <tr><td>Neto gravado</td><td class="r">${formatMoney(venta.netoGravado)}</td></tr>
-                <tr><td>IVA</td><td class="r">${formatMoney(venta.importeIva)}</td></tr>` : ''}
-            <tr class="tot"><td>TOTAL</td><td class="r">${formatMoney(venta.total, m)}</td></tr>
-            ${m === 'USD' ? `<tr><td><small>Equivalente ARS (cotiz. ${formatMoney(venta.cotizacion)})</small></td><td class="r"><small>${formatMoney(venta.totalArs)}</small></td></tr>` : ''}
-        </table>
-        <div>Pago: ${esc(labelMedioPago(venta.medioPago))} (${m})</div>
-        ${facturada ? `<hr><div>CAE: ${esc(venta.cae)}</div><div>Vto. CAE: ${new Date(venta.caeVencimiento).toLocaleDateString('es-AR')}</div>` : ''}
-        <hr><div class="c">¡Gracias por su compra!</div>
-        <script>window.onload = () => { window.print(); }</script>
+    const cliente = venta.clienteNombre || venta.clienteDocNro
+        ? `<div class="seccion">Cliente</div>
+           ${venta.clienteNombre ? `<div class="grande">${esc(venta.clienteNombre)}</div>` : ''}
+           ${venta.clienteDocNro ? `<div>${esc(venta.clienteDocTipo || 'Doc.')}: ${esc(venta.clienteDocNro)}</div>` : ''}
+           <hr class="sep">`
+        : '';
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${titulo} ${esc(numero)}</title>
+    <style>${ESTILOS_TICKET}</style></head><body><div class="ticket">
+        <div class="negocio">${esc(config.razonSocial || 'MarcelÖ Chavan')}</div>
+        ${config.domicilioComercial ? `<div class="c chico">${esc(config.domicilioComercial)}</div>` : ''}
+        ${config.cuit ? `<div class="c chico">CUIT ${esc(config.cuit)}</div>` : ''}
+        <hr class="sep">
+        <div class="titulo">${titulo}</div>
+        <div class="aviso">NO VÁLIDO COMO FACTURA</div>
+        <div class="fila grande"><span>${esc(numero)}</span><span>${formatFechaHora(venta.fecha)}</span></div>
+        <hr class="sep">
+        ${cliente}
+        <div class="seccion">Detalle</div>
+        ${items}
+        <hr class="sep">
+        ${venta.descuento > 0 ? `
+            <div class="fila"><span>Subtotal</span><span class="r">${formatMoney(venta.subtotal, m)}</span></div>
+            <div class="fila"><span>Descuentos</span><span class="r">-${formatMoney(venta.descuento, m)}</span></div>
+            <hr class="sep-fino">` : ''}
+        <div class="total"><span>TOTAL</span><span>${formatMoney(venta.total, m)}</span></div>
+        ${m === 'USD' ? `<div class="fila chico"><span>Equivale a (dólar ${formatMoney(venta.cotizacion)})</span><span class="r">${formatMoney(venta.totalArs)}</span></div>` : ''}
+        ${esPresupuesto
+            ? `<hr class="sep"><div class="c chico">Precios sujetos a disponibilidad de stock${m === 'USD' || venta.items.some(i => i.monedaLista === 'USD') ? ' y a la cotización del dólar del día' : ''}.</div>`
+            : `<hr class="sep"><div class="fila grande"><span>Pago</span><span>${esc(labelMedioPago(venta.medioPago))} (${m})</span></div>`}
+        <hr class="sep">
+        <div class="c grande">¡Gracias por su ${esPresupuesto ? 'consulta' : 'compra'}!</div>
+    </div>
+    <script>window.onload = () => { window.print(); }</script>
     </body></html>`;
 
-    const w = window.open('', '_blank', 'width=420,height=700');
+    const w = window.open('', '_blank', 'width=420,height=760');
     if (!w) {
         alert('El navegador bloqueó la ventana de impresión. Habilite las ventanas emergentes.');
         return;

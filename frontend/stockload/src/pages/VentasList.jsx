@@ -138,7 +138,10 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                     {venta.facturaEstado === 'Emitida' ? (
                         <Button size="sm" onClick={() => setVerFactura({ ventaId: venta.id })} className="gap-1"><FileText size={14} /> Ver factura</Button>
                     ) : (
-                        <Button size="sm" onClick={() => imprimirComprobante(venta, config)} className="gap-1"><Printer size={14} /> Ticket sin factura</Button>
+                        <>
+                            <Button size="sm" variant="secondary" onClick={() => imprimirComprobante(venta, config, 'presupuesto')} className="gap-1"><Printer size={14} /> Presupuesto</Button>
+                            <Button size="sm" onClick={() => imprimirComprobante(venta, config, 'venta')} className="gap-1"><Printer size={14} /> Comprobante de venta</Button>
+                        </>
                     )}
                 </div>
             </div>
