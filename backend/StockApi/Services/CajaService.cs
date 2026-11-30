@@ -19,7 +19,12 @@ namespace StockApi.Services
         decimal EsperadoUsd,
         int CantidadVentas,
         Dictionary<string, decimal> VentasPorMedioArs,
-        Dictionary<string, decimal> VentasPorMedioUsd);
+        Dictionary<string, decimal> VentasPorMedioUsd,
+        // Movimientos por transferencia: se informan, pero no cambian el efectivo esperado
+        decimal TransferenciasIngresoArs,
+        decimal TransferenciasIngresoUsd,
+        decimal TransferenciasSalidaArs,
+        decimal TransferenciasSalidaUsd);
 
     public static class CajaService
     {
@@ -43,8 +48,11 @@ namespace StockApi.Services
 
             decimal SumVentas(string moneda) => ventas
                 .Where(v => v.Moneda == moneda && v.MedioPago == MediosPago.Efectivo).Sum(v => v.Total);
+            // Sólo la parte en efectivo de cada movimiento entra o sale del cajón
             decimal SumMov(string tipo, string moneda) => movimientos
-                .Where(m => m.Tipo == tipo && m.Moneda == moneda).Sum(m => m.Monto);
+                .Where(m => m.Tipo == tipo && m.Moneda == moneda).Sum(m => m.MontoEfectivo);
+            decimal SumTransf(bool salida, string moneda) => movimientos
+                .Where(m => TiposMovimiento.EsSalida(m.Tipo) == salida && m.Moneda == moneda).Sum(m => m.MontoTransferencia);
 
             var ventasArs = SumVentas(Monedas.ARS);
             var ventasUsd = SumVentas(Monedas.USD);
@@ -70,7 +78,11 @@ namespace StockApi.Services
                 sesion.FondoInicialUsd + ventasUsd + ingUsd - gasUsd - renUsd,
                 ventas.Count,
                 PorMedio(Monedas.ARS),
-                PorMedio(Monedas.USD));
+                PorMedio(Monedas.USD),
+                SumTransf(false, Monedas.ARS),
+                SumTransf(false, Monedas.USD),
+                SumTransf(true, Monedas.ARS),
+                SumTransf(true, Monedas.USD));
         }
     }
 }

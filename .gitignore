@@ -32,3 +32,7 @@ Thumbs.db
 
 # Archivos temporales de Office (se crean al tener un .docx abierto)
 ~$*
+
+# Respaldos de la base de datos (contienen datos del negocio)
+backups/
+*.bak

@@ -18,6 +18,10 @@ const Stat = ({ label, value, sub }) => (
     </Card>
 );
 
+// Medio de pago de un movimiento de caja (el efectivo es el caso por defecto y no se aclara)
+const medioMov = (m) => m.medioPago === 'Transferencia' ? ' · transferencia'
+    : m.medioPago === 'Combinado' ? ` · ${formatMoney(m.montoEfectivo, m.moneda)} efectivo + ${formatMoney(m.montoTransferencia, m.moneda)} transf.` : '';
+
 const dif = (contado, esperado) => Number(contado ?? 0) - Number(esperado ?? 0);
 const textoDif = (v, m) => Math.abs(v) < 0.005 ? 'OK' : `${v > 0 ? 'Sobrante' : 'Faltante'} ${formatMoney(Math.abs(v), m)}`;
 const claseDif = (v) => Math.abs(v) < 0.005 ? 'text-emerald-400' : v > 0 ? 'text-sky-400' : 'text-red-400';
@@ -105,7 +109,7 @@ const ArqueoDiario = () => {
                     startY: doc.lastAutoTable.finalY + 2, theme: 'grid', headStyles: head,
                     head: [['Hora', 'Tipo', 'Concepto', 'Usuario', 'Monto']],
                     body: c.movimientos.map(m => [new Date(m.fecha).toLocaleTimeString('es-AR', { timeStyle: 'short' }), m.tipo,
-                        m.concepto + (m.recibidoPor ? ` (recibió ${m.recibidoPor})` : ''), m.usuario, formatMoney(m.monto, m.moneda)])
+                        m.concepto + (m.recibidoPor ? ` (recibió ${m.recibidoPor})` : '') + medioMov(m), m.usuario, formatMoney(m.monto, m.moneda)])
                 });
             }
         });
@@ -266,7 +270,7 @@ const ArqueoDiario = () => {
                                             <p className="text-xs uppercase text-jewelry-light/50 mb-1">Movimientos y rendiciones</p>
                                             {c.movimientos.length === 0 ? <p className="text-jewelry-light/40">Sin movimientos.</p> : c.movimientos.map(m => (
                                                 <div key={m.id} className="flex justify-between gap-2 py-1">
-                                                    <span className="text-jewelry-light/80 truncate">{m.tipo === 'Rendicion' ? 'Rendición' : m.tipo}: {m.concepto}{m.recibidoPor && ` → ${m.recibidoPor}`}</span>
+                                                    <span className="text-jewelry-light/80 truncate">{m.tipo === 'Rendicion' ? 'Rendición' : m.tipo}: {m.concepto}{m.recibidoPor && ` → ${m.recibidoPor}`}<span className="text-jewelry-light/40">{medioMov(m)}</span></span>
                                                     <span className="whitespace-nowrap">{formatMoney(m.monto, m.moneda)}</span>
                                                 </div>
                                             ))}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDownCircle, ArrowUpCircle, HandCoins, Loader2, Lock, Scale, Wallet } from 'lucide-react';
+import { ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Banknote, HandCoins, Layers, Loader2, Lock, Scale, Wallet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/Card';
 import Button from '../components/Button';
 import { fieldClass, labelClass } from '../components/selectStyles';
@@ -10,6 +10,19 @@ const TIPOS = {
     Ingreso: { label: 'Ingreso', icon: ArrowDownCircle, color: 'text-emerald-400', signo: '+' },
     Gasto: { label: 'Gasto', icon: ArrowUpCircle, color: 'text-red-400', signo: '−' },
     Rendicion: { label: 'Rendición', icon: HandCoins, color: 'text-amber-400', signo: '−' },
+};
+
+// Cómo se pagó/cobró el movimiento. Sólo el efectivo cambia lo esperado en el cajón.
+const MEDIOS_MOV = {
+    Efectivo: { label: 'Efectivo', icon: Banknote },
+    Transferencia: { label: 'Transferencia', icon: ArrowLeftRight },
+    Combinado: { label: 'Combinado', icon: Layers },
+};
+
+const detalleMedio = (m) => {
+    if (m.medioPago === 'Combinado')
+        return `Combinado: ${formatMoney(m.montoEfectivo, m.moneda)} efectivo + ${formatMoney(m.montoTransferencia, m.moneda)} transferencia`;
+    return m.medioPago === 'Transferencia' ? 'Transferencia' : 'Efectivo';
 };
 
 const Diferencia = ({ valor, moneda }) => {
@@ -34,7 +47,7 @@ const Caja = () => {
     const [saving, setSaving] = useState('');
 
     const [apertura, setApertura] = useState({ ars: '', usd: '' });
-    const [mov, setMov] = useState({ tipo: 'Gasto', moneda: 'ARS', monto: '', concepto: '', recibidoPor: '' });
+    const [mov, setMov] = useState({ tipo: 'Gasto', moneda: 'ARS', monto: '', concepto: '', recibidoPor: '', medioPago: 'Efectivo', montoTransferencia: '' });
     const [conteo, setConteo] = useState({ ars: '', usd: '', observaciones: '' });
     const [confirmarCierre, setConfirmarCierre] = useState(false);
 
@@ -141,6 +154,15 @@ const Caja = () => {
                                         </div>
                                     ))
                                 )}
+                                {[['ARS', r.transferenciasIngresoArs, r.transferenciasSalidaArs], ['USD', r.transferenciasIngresoUsd, r.transferenciasSalidaUsd]]
+                                    .filter(([, ing, sal]) => ing > 0 || sal > 0)
+                                    .map(([mon, ing, sal]) => (
+                                        <div key={'tr' + mon} className="pt-2 border-t border-jewelry-gray/50">
+                                            <p className="text-jewelry-light/70">Movimientos por transferencia <span className="text-jewelry-light/40">{mon}</span></p>
+                                            {ing > 0 && <div className="flex justify-between"><span className="text-jewelry-light/50">Ingresos</span><span className="text-emerald-400">+{formatMoney(ing, mon)}</span></div>}
+                                            {sal > 0 && <div className="flex justify-between"><span className="text-jewelry-light/50">Gastos / rendiciones</span><span className="text-red-400">−{formatMoney(sal, mon)}</span></div>}
+                                        </div>
+                                    ))}
                                 <p className="text-xs text-jewelry-light/40 pt-2">Sólo el efectivo suma a la caja; tarjetas y transferencias se informan aparte.</p>
                             </CardContent>
                         </Card>
@@ -163,16 +185,48 @@ const Caja = () => {
                                     <select className={fieldClass} value={mov.moneda} onChange={e => setMov({ ...mov, moneda: e.target.value })}>
                                         <option>ARS</option><option>USD</option>
                                     </select>
-                                    <input type="number" min="0" step="0.01" className={fieldClass} value={mov.monto} onChange={e => setMov({ ...mov, monto: e.target.value })} placeholder="Monto" />
+                                    <input type="number" min="0" step="0.01" className={fieldClass} value={mov.monto} onChange={e => setMov({ ...mov, monto: e.target.value })} placeholder={mov.medioPago === 'Combinado' ? 'Monto total' : 'Monto'} />
                                 </div>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {Object.entries(MEDIOS_MOV).map(([k, md]) => (
+                                        <button key={k} onClick={() => setMov({ ...mov, medioPago: k })}
+                                            className={`h-9 rounded-md border text-sm flex items-center justify-center gap-1.5 ${mov.medioPago === k ? 'border-jewelry-gold text-jewelry-gold bg-jewelry-gold/10' : 'border-jewelry-gray text-jewelry-light/70'}`}>
+                                            <md.icon size={14} /> {md.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                {mov.medioPago === 'Combinado' && (
+                                    <div className="space-y-1">
+                                        <input type="number" min="0" step="0.01" className={fieldClass} value={mov.montoTransferencia}
+                                            onChange={e => setMov({ ...mov, montoTransferencia: e.target.value })} placeholder="¿Cuánto fue por transferencia?" />
+                                        {Number(mov.monto) > 0 && Number(mov.montoTransferencia) > 0 && (
+                                            Number(mov.montoTransferencia) < Number(mov.monto)
+                                                ? <p className="text-xs text-jewelry-light/60">
+                                                    Efectivo: <span className="text-jewelry-light">{formatMoney(Number(mov.monto) - Number(mov.montoTransferencia), mov.moneda)}</span>
+                                                    {' · '}Transferencia: <span className="text-jewelry-light">{formatMoney(mov.montoTransferencia, mov.moneda)}</span>
+                                                </p>
+                                                : <p className="text-xs text-red-400">La transferencia tiene que ser menor al total.</p>
+                                        )}
+                                    </div>
+                                )}
+                                {mov.medioPago !== 'Efectivo' && (
+                                    <p className="text-xs text-jewelry-light/40">
+                                        {mov.medioPago === 'Transferencia'
+                                            ? 'Por transferencia: queda registrado, pero no cambia el efectivo del cajón.'
+                                            : 'Sólo la parte en efectivo cambia lo que debería haber en el cajón.'}
+                                    </p>
+                                )}
                                 <input className={fieldClass} value={mov.concepto} onChange={e => setMov({ ...mov, concepto: e.target.value })}
                                     placeholder={mov.tipo === 'Rendicion' ? 'Ej. Rendición de mediodía' : mov.tipo === 'Gasto' ? 'Ej. Artículos de limpieza' : 'Ej. Cambio traído por el propietario'} />
                                 {mov.tipo === 'Rendicion' && (
                                     <input className={fieldClass} value={mov.recibidoPor} onChange={e => setMov({ ...mov, recibidoPor: e.target.value })} placeholder="¿Quién recibe el dinero?" />
                                 )}
-                                <Button className="w-full" isLoading={saving === 'mov'} disabled={!mov.monto || !mov.concepto}
-                                    onClick={() => enviar('mov', 'movimientos', { ...mov, monto: Number(mov.monto) },
-                                        () => setMov({ ...mov, monto: '', concepto: '', recibidoPor: '' }))}>
+                                <Button className="w-full" isLoading={saving === 'mov'}
+                                    disabled={!mov.monto || !mov.concepto || (mov.medioPago === 'Combinado'
+                                        && !(Number(mov.montoTransferencia) > 0 && Number(mov.montoTransferencia) < Number(mov.monto)))}
+                                    onClick={() => enviar('mov', 'movimientos',
+                                        { ...mov, monto: Number(mov.monto), montoTransferencia: mov.medioPago === 'Combinado' ? Number(mov.montoTransferencia) : 0 },
+                                        () => setMov({ ...mov, monto: '', concepto: '', recibidoPor: '', montoTransferencia: '' }))}>
                                     Registrar {TIPOS[mov.tipo].label.toLowerCase()}
                                 </Button>
 
@@ -187,6 +241,7 @@ const Caja = () => {
                                                         <p className="text-xs text-jewelry-light/50">
                                                             {formatFechaHora(m.fecha)} · {m.usuario}{m.recibidoPor && <> · recibió {m.recibidoPor}</>}
                                                         </p>
+                                                        <p className="text-xs text-jewelry-light/60">{detalleMedio(m)}</p>
                                                     </div>
                                                     <span className={`${t.color} whitespace-nowrap`}>{t.signo}{formatMoney(m.monto, m.moneda)}</span>
                                                 </div>

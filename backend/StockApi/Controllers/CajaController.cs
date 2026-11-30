@@ -94,12 +94,27 @@ namespace StockApi.Controllers
             if (req.Tipo == TiposMovimiento.Rendicion && string.IsNullOrWhiteSpace(req.RecibidoPor))
                 return BadRequest(new { message = "Indique quién recibe el dinero de la rendición." });
 
-            if (TiposMovimiento.EsSalida(req.Tipo))
+            if (!MediosMovimiento.Todos.Contains(req.MedioPago))
+                return BadRequest(new { message = "Medio de pago inválido. Use Efectivo, Transferencia o Combinado." });
+
+            // Se separa el monto en efectivo y transferencia: sólo el efectivo cambia lo esperado en el cajón
+            var monto = Math.Round(req.Monto, 2);
+            decimal transferencia = req.MedioPago switch
+            {
+                MediosMovimiento.Transferencia => monto,
+                MediosMovimiento.Combinado => Math.Round(req.MontoTransferencia, 2),
+                _ => 0m
+            };
+            if (req.MedioPago == MediosMovimiento.Combinado && (transferencia <= 0 || transferencia >= monto))
+                return BadRequest(new { message = "En un pago combinado, la parte por transferencia debe ser mayor a cero y menor al total." });
+            var efectivo = monto - transferencia;
+
+            if (TiposMovimiento.EsSalida(req.Tipo) && efectivo > 0)
             {
                 var resumen = await CajaService.CalcularAsync(_context, sesion);
                 var disponible = req.Moneda == Monedas.ARS ? resumen.EsperadoArs : resumen.EsperadoUsd;
-                if (req.Monto > disponible)
-                    return BadRequest(new { message = $"El monto supera el efectivo disponible en caja ({req.Moneda} {disponible:N2})." });
+                if (efectivo > disponible)
+                    return BadRequest(new { message = $"La parte en efectivo supera el efectivo disponible en caja ({req.Moneda} {disponible:N2})." });
             }
 
             _context.MovimientosCaja.Add(new MovimientoCaja
@@ -108,7 +123,10 @@ namespace StockApi.Controllers
                 Fecha = Hora.Ahora(),
                 Tipo = req.Tipo,
                 Moneda = req.Moneda,
-                Monto = Math.Round(req.Monto, 2),
+                Monto = monto,
+                MedioPago = req.MedioPago,
+                MontoEfectivo = efectivo,
+                MontoTransferencia = transferencia,
                 Concepto = req.Concepto.Trim(),
                 RecibidoPor = req.RecibidoPor?.Trim(),
                 Usuario = User.Email()

@@ -58,6 +58,10 @@ namespace StockApi.Models
         [Required, MaxLength(250)]
         public string Concepto { get; set; } = string.Empty;
         public string? RecibidoPor { get; set; }
+        /// <summary>Efectivo | Transferencia | Combinado</summary>
+        public string MedioPago { get; set; } = MediosMovimiento.Efectivo;
+        /// <summary>Sólo para Combinado: cuánto del Monto fue por transferencia (el resto es efectivo).</summary>
+        public decimal MontoTransferencia { get; set; }
     }
 
     public class ArqueoRequest

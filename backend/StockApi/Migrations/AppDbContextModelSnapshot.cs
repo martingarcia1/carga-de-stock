@@ -489,12 +489,23 @@ namespace StockApi.Migrations
                     b.Property<DateTime>("Fecha")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("MedioPago")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("Moneda")
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("nvarchar(3)");
 
                     b.Property<decimal>("Monto")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MontoEfectivo")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MontoTransferencia")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("RecibidoPor")

@@ -63,6 +63,16 @@ namespace StockApi.Models
         public static bool EsSalida(string tipo) => tipo == Gasto || tipo == Rendicion;
     }
 
+    /// <summary>Cómo se pagó o cobró un movimiento de caja.</summary>
+    public static class MediosMovimiento
+    {
+        public const string Efectivo = "Efectivo";
+        public const string Transferencia = "Transferencia";
+        public const string Combinado = "Combinado";
+
+        public static readonly string[] Todos = { Efectivo, Transferencia, Combinado };
+    }
+
     [Table("MovimientosCaja")]
     public class MovimientoCaja
     {
@@ -83,9 +93,21 @@ namespace StockApi.Models
         [MaxLength(3)]
         public string Moneda { get; set; } = Monedas.ARS;
 
-        /// <summary>Siempre positivo; el signo lo determina el Tipo.</summary>
+        /// <summary>Total del movimiento (efectivo + transferencia). Siempre positivo; el signo lo determina el Tipo.</summary>
         [Column(TypeName = "decimal(18,2)")]
         public decimal Monto { get; set; }
+
+        /// <summary>Efectivo | Transferencia | Combinado</summary>
+        [MaxLength(20)]
+        public string MedioPago { get; set; } = MediosMovimiento.Efectivo;
+
+        /// <summary>Parte en efectivo: es la única que cambia lo que debería haber en el cajón.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal MontoEfectivo { get; set; }
+
+        /// <summary>Parte por transferencia: queda registrada pero no afecta el arqueo.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal MontoTransferencia { get; set; }
 
         [MaxLength(250)]
         public string Concepto { get; set; } = string.Empty;
