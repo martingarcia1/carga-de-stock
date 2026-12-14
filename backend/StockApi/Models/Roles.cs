@@ -35,8 +35,22 @@ namespace StockApi.Models
         public const string Credito = "Credito";
         public const string Transferencia = "Transferencia";
         public const string MercadoPago = "MercadoPago";
+        /// <summary>Saldo a favor del cliente (vale de una devolución). No es dinero: no entra a la caja.</summary>
+        public const string Vale = "Vale";
 
-        public static readonly string[] Todos = { Efectivo, Debito, Credito, Transferencia, MercadoPago };
+        /// <summary>Sólo para Venta.MedioPago: la venta se pagó con más de un medio (ver Venta.Pagos).</summary>
+        public const string Combinado = "Combinado";
+
+        /// <summary>Medios válidos para cada pago individual.</summary>
+        public static readonly string[] Todos = { Efectivo, Debito, Credito, Transferencia, MercadoPago, Vale };
+    }
+
+    public static class EstadosVenta
+    {
+        /// <summary>Pagada por completo: el stock ya se descontó.</summary>
+        public const string Pagada = "Pagada";
+        /// <summary>Seña / pago parcial: tiene saldo, el stock queda reservado sin descontarse.</summary>
+        public const string Reservada = "Reservada";
     }
 
     public static class CondicionesIva

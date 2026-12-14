@@ -99,6 +99,7 @@ const ArqueoDiario = () => {
                     ['Ingresos', formatMoney(r.ingresosArs), formatMoney(r.ingresosUsd, 'USD')],
                     ['Gastos', formatMoney(r.gastosArs), formatMoney(r.gastosUsd, 'USD')],
                     ['Rendiciones', formatMoney(r.rendicionesArs), formatMoney(r.rendicionesUsd, 'USD')],
+                    ['Devoluciones a clientes', formatMoney(r.devolucionesArs || 0), formatMoney(r.devolucionesUsd || 0, 'USD')],
                     ['Esperado', formatMoney(s.abierta ? r.esperadoArs : s.esperadoArs), formatMoney(s.abierta ? r.esperadoUsd : s.esperadoUsd, 'USD')],
                     ['Contado', contArs, contUsd],
                     ...(s.abierta ? [] : [['Diferencia', textoDif(dif(s.contadoArs, s.esperadoArs), 'ARS'), textoDif(dif(s.contadoUsd, s.esperadoUsd), 'USD')]])
@@ -141,8 +142,10 @@ const ArqueoDiario = () => {
                 <>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         <Stat label="Ventas" value={t.cantidadVentas} sub={`${t.unidadesVendidas} unidades${t.ventasAnuladas ? ` · ${t.ventasAnuladas} anuladas` : ''}`} />
-                        <Stat label="Cobrado en pesos" value={formatMoney(t.totalArs)} />
-                        <Stat label="Cobrado en dólares" value={formatMoney(t.totalUsd, 'USD')} />
+                        <Stat label="Cobrado en pesos" value={formatMoney(t.cobradoArs ?? t.totalArs)}
+                            sub={[t.recargosArs > 0 && `incluye ${formatMoney(t.recargosArs)} de recargo tarjeta`, (t.cobradoArs ?? t.totalArs) !== t.totalArs && `vendido: ${formatMoney(t.totalArs)}`].filter(Boolean).join(' · ') || undefined} />
+                        <Stat label="Cobrado en dólares" value={formatMoney(t.cobradoUsd ?? t.totalUsd, 'USD')}
+                            sub={t.recargosUsd > 0 ? `incluye ${formatMoney(t.recargosUsd, 'USD')} de recargo` : undefined} />
                         <Stat label="Descuentos otorgados" value={formatMoney(t.descuentosArs)}
                             sub={t.descuentosUsd > 0 ? `+ ${formatMoney(t.descuentosUsd, 'USD')}` : `${data.descuentos.length} ventas con descuento`} />
                     </div>
@@ -158,11 +161,32 @@ const ArqueoDiario = () => {
                                                 <tr key={p.medioPago + p.moneda}>
                                                     <td className="py-2">{labelMedioPago(p.medioPago)} <span className="text-jewelry-light/40">{p.moneda}</span></td>
                                                     <td className="py-2 text-jewelry-light/50 text-right">{p.cantidad}</td>
-                                                    <td className="py-2 text-right font-medium">{formatMoney(p.total, p.moneda)}</td>
+                                                    <td className="py-2 text-right font-medium">
+                                                        {formatMoney(p.total, p.moneda)}
+                                                        {p.recargo > 0 && <div className="text-xs text-amber-400 font-normal">recargo {formatMoney(p.recargo, p.moneda)}</div>}
+                                                    </td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                     </table>
+                                )}
+                                <p className="text-xs text-jewelry-light/40 pt-2">Lo cobrado en el día (cada parte de un pago combinado y cada pago de seña, por separado).</p>
+                                {data.senas && (data.senas.nuevas.length > 0 || data.senas.cobrosDeSaldo.length > 0) && (
+                                    <div className="pt-3 mt-3 border-t border-jewelry-gray/50 space-y-1 text-sm">
+                                        <p className="text-xs uppercase tracking-wide text-amber-400">Señas</p>
+                                        {data.senas.nuevas.map(s => (
+                                            <div key={'n' + s.id} className="flex justify-between gap-2">
+                                                <span className="text-jewelry-light/80 truncate">Nueva #{s.id} · {s.clienteNombre}</span>
+                                                <span className="whitespace-nowrap">debe {formatMoney(s.saldo, s.moneda)}</span>
+                                            </div>
+                                        ))}
+                                        {data.senas.cobrosDeSaldo.map(s => (
+                                            <div key={'c' + s.ventaId} className="flex justify-between gap-2">
+                                                <span className="text-jewelry-light/80 truncate">Saldo #{s.ventaId} · {s.clienteNombre}</span>
+                                                <span className="whitespace-nowrap">+{formatMoney(s.cobrado, s.moneda)}{s.saldoRestante > 0 ? ` (debe ${formatMoney(s.saldoRestante, s.moneda)})` : ' (completa)'}</span>
+                                            </div>
+                                        ))}
+                                    </div>
                                 )}
                             </CardContent>
                         </Card>
@@ -247,6 +271,7 @@ const ArqueoDiario = () => {
                                                 ['+ Ingresos', r.ingresosArs, r.ingresosUsd],
                                                 ['− Gastos', r.gastosArs, r.gastosUsd],
                                                 ['− Rendiciones', r.rendicionesArs, r.rendicionesUsd],
+                                                ['− Devoluciones', r.devolucionesArs || 0, r.devolucionesUsd || 0],
                                             ].map(([l, a, u]) => (
                                                 <tr key={l}><td className="py-1 text-jewelry-light/70">{l}</td><td className="py-1 text-right">{formatMoney(a)}</td><td className="py-1 text-right">{formatMoney(u, 'USD')}</td></tr>
                                             ))}
@@ -270,7 +295,7 @@ const ArqueoDiario = () => {
                                             <p className="text-xs uppercase text-jewelry-light/50 mb-1">Movimientos y rendiciones</p>
                                             {c.movimientos.length === 0 ? <p className="text-jewelry-light/40">Sin movimientos.</p> : c.movimientos.map(m => (
                                                 <div key={m.id} className="flex justify-between gap-2 py-1">
-                                                    <span className="text-jewelry-light/80 truncate">{m.tipo === 'Rendicion' ? 'Rendición' : m.tipo}: {m.concepto}{m.recibidoPor && ` → ${m.recibidoPor}`}<span className="text-jewelry-light/40">{medioMov(m)}</span></span>
+                                                    <span className="text-jewelry-light/80 truncate">{m.tipo === 'Rendicion' ? 'Rendición' : m.tipo === 'Devolucion' ? 'Devolución' : m.tipo}: {m.concepto}{m.recibidoPor && ` → ${m.recibidoPor}`}<span className="text-jewelry-light/40">{medioMov(m)}</span></span>
                                                     <span className="whitespace-nowrap">{formatMoney(m.monto, m.moneda)}</span>
                                                 </div>
                                             ))}
@@ -322,6 +347,41 @@ const ArqueoDiario = () => {
                             </table>
                         </div>
                     </Card>
+
+                    {data.devoluciones?.length > 0 && (
+                        <Card>
+                            <CardHeader className="pb-2"><CardTitle className="text-lg">Devoluciones y cambios</CardTitle></CardHeader>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead className="text-xs uppercase text-jewelry-light/50 border-b border-jewelry-gray">
+                                        <tr>
+                                            <th className="px-6 py-3 text-left font-medium">Hora</th>
+                                            <th className="px-6 py-3 text-left font-medium">Venta</th>
+                                            <th className="px-6 py-3 text-left font-medium">Productos (vuelven al stock)</th>
+                                            <th className="px-6 py-3 text-right font-medium">Valor</th>
+                                            <th className="px-6 py-3 text-left font-medium">El cliente recibió</th>
+                                            <th className="px-6 py-3 text-left font-medium">Usuario</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-jewelry-gray/50">
+                                        {data.devoluciones.map(d => (
+                                            <tr key={d.id}>
+                                                <td className="px-6 py-3 whitespace-nowrap">{new Date(d.fecha).toLocaleTimeString('es-AR', { timeStyle: 'short' })}</td>
+                                                <td className="px-6 py-3">#{d.ventaId}</td>
+                                                <td className="px-6 py-3">{d.productos.join(', ')}<div className="text-xs text-jewelry-light/50">{d.motivo}</div></td>
+                                                <td className="px-6 py-3 text-right whitespace-nowrap">{formatMoney(d.total, d.moneda)}</td>
+                                                <td className="px-6 py-3">
+                                                    {d.destino === 'Vale' ? `Vale ${d.vale}` : `Dinero (${d.medioReintegro?.toLowerCase()})`}
+                                                    {d.conNotaCredito && <div className="text-xs text-emerald-400">con Nota de Crédito</div>}
+                                                </td>
+                                                <td className="px-6 py-3 text-jewelry-light/60">{d.usuario}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+                    )}
 
                     {data.anuladas.length > 0 && (
                         <Card>

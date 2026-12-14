@@ -58,9 +58,11 @@ namespace StockApi.Models
         public const string Gasto = "Gasto";
         /// <summary>Entrega de efectivo al propietario/administradora (rendición de caja).</summary>
         public const string Rendicion = "Rendicion";
+        /// <summary>Dinero devuelto a un cliente (devolución de productos o reintegro de un vale). Lo genera el sistema.</summary>
+        public const string Devolucion = "Devolucion";
 
         public static readonly string[] Todos = { Ingreso, Gasto, Rendicion };
-        public static bool EsSalida(string tipo) => tipo == Gasto || tipo == Rendicion;
+        public static bool EsSalida(string tipo) => tipo == Gasto || tipo == Rendicion || tipo == Devolucion;
     }
 
     /// <summary>Cómo se pagó o cobró un movimiento de caja.</summary>

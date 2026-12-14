@@ -15,6 +15,10 @@ namespace StockApi.Data
         public DbSet<Configuracion> Configuraciones { get; set; }
         public DbSet<Venta> Ventas { get; set; }
         public DbSet<VentaItem> VentaItems { get; set; }
+        public DbSet<VentaPago> VentaPagos { get; set; }
+        public DbSet<Devolucion> Devoluciones { get; set; }
+        public DbSet<DevolucionItem> DevolucionItems { get; set; }
+        public DbSet<Vale> Vales { get; set; }
         public DbSet<CajaSesion> CajaSesiones { get; set; }
         public DbSet<MovimientoCaja> MovimientosCaja { get; set; }
         public DbSet<Arqueo> Arqueos { get; set; }
@@ -39,6 +43,29 @@ namespace StockApi.Data
                 .WithOne(i => i.Venta)
                 .HasForeignKey(i => i.VentaId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<Venta>()
+                .HasMany(v => v.Pagos)
+                .WithOne(p => p.Venta)
+                .HasForeignKey(p => p.VentaId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<Devolucion>()
+                .HasMany(d => d.Items)
+                .WithOne(i => i.Devolucion)
+                .HasForeignKey(i => i.DevolucionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<Devolucion>()
+                .HasOne(d => d.Venta).WithMany().HasForeignKey(d => d.VentaId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Devolucion>()
+                .HasOne(d => d.NotaCredito).WithMany().HasForeignKey(d => d.NotaCreditoId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Devolucion>().HasIndex(d => d.Fecha);
+            modelBuilder.Entity<Vale>().HasIndex(v => v.Codigo).IsUnique();
+            modelBuilder.Entity<VentaItem>().Property(i => i.CantidadDevuelta).HasDefaultValue(0);
+
+            modelBuilder.Entity<VentaPago>().HasIndex(p => p.CajaSesionId);
+            modelBuilder.Entity<VentaPago>().HasIndex(p => p.Fecha);
+            modelBuilder.Entity<Venta>().HasIndex(v => v.Estado);
+            modelBuilder.Entity<Venta>().Property(v => v.Estado).HasDefaultValue(EstadosVenta.Pagada);
 
             // No borrar productos que ya tienen ventas registradas
             modelBuilder.Entity<VentaItem>()

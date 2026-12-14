@@ -28,20 +28,27 @@ namespace StockApi.Controllers
             [FromQuery] DateTime? hasta,
             [FromQuery] string? facturaEstado,
             [FromQuery] bool soloConDescuento = false,
+            [FromQuery] string? estado = null,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20)
         {
-            var query = _context.Ventas.Include(v => v.Items).AsQueryable();
+            var query = _context.Ventas.Include(v => v.Items).Include(v => v.Pagos).AsQueryable();
 
-            // Un vendedor sólo ve sus propias ventas
-            if (!Roles.EsGestion(User.Rol()))
+            // Un vendedor sólo ve sus propias ventas (salvo las señas pendientes: cualquiera puede cobrar el saldo)
+            if (!Roles.EsGestion(User.Rol()) && estado != EstadosVenta.Reservada)
             {
                 var email = User.Email();
                 query = query.Where(v => v.Usuario == email);
             }
 
-            if (desde.HasValue) query = query.Where(v => v.Fecha >= desde.Value.Date);
-            if (hasta.HasValue) query = query.Where(v => v.Fecha < hasta.Value.Date.AddDays(1));
+            // Las señas pendientes se listan sin importar la fecha (se buscan para cobrar el saldo)
+            if (estado == EstadosVenta.Reservada)
+                query = query.Where(v => v.Estado == EstadosVenta.Reservada && !v.Anulada);
+            else
+            {
+                if (desde.HasValue) query = query.Where(v => v.Fecha >= desde.Value.Date);
+                if (hasta.HasValue) query = query.Where(v => v.Fecha < hasta.Value.Date.AddDays(1));
+            }
             if (!string.IsNullOrEmpty(facturaEstado)) query = query.Where(v => v.FacturaEstado == facturaEstado);
             if (soloConDescuento) query = query.Where(v => v.Descuento > 0);
 
@@ -63,9 +70,53 @@ namespace StockApi.Controllers
         [HttpGet("{id}")]
         public async Task<ActionResult<Venta>> GetVenta(int id)
         {
-            var venta = await _context.Ventas.Include(v => v.Items).FirstOrDefaultAsync(v => v.Id == id);
+            var venta = await _context.Ventas.Include(v => v.Items).Include(v => v.Pagos).FirstOrDefaultAsync(v => v.Id == id);
             if (venta == null) return NotFound();
-            if (!Roles.EsGestion(User.Rol()) && venta.Usuario != User.Email()) return Forbid();
+            if (!Roles.EsGestion(User.Rol()) && venta.Usuario != User.Email() && venta.Estado != EstadosVenta.Reservada) return Forbid();
+            return venta;
+        }
+
+        // GET: api/Ventas/reservas -> unidades reservadas por señas pendientes { itemId: cantidad }
+        [HttpGet("reservas")]
+        public async Task<ActionResult<Dictionary<int, int>>> GetReservas() =>
+            await VentaPagosService.ReservadoPorProductoAsync(_context);
+
+        // POST: api/Ventas/5/pagos -> cobra parte o todo el saldo de una seña.
+        // Cualquier usuario puede cobrar (como al vender); el dinero entra a la caja abierta.
+        [HttpPost("{id}/pagos")]
+        public async Task<ActionResult<Venta>> RegistrarPagos(int id, [FromBody] RegistrarPagosRequest req)
+        {
+            var venta = await _context.Ventas.Include(v => v.Items).Include(v => v.Pagos).FirstOrDefaultAsync(v => v.Id == id);
+            if (venta == null) return NotFound();
+            if (venta.Anulada) return BadRequest(new { message = "La venta está anulada." });
+            if (venta.Estado != EstadosVenta.Reservada || venta.Saldo <= 0)
+                return BadRequest(new { message = "La venta no tiene saldo pendiente." });
+            if (req.Pagos == null || req.Pagos.Count == 0)
+                return BadRequest(new { message = "Indique al menos un pago." });
+
+            var caja = await CajaService.ObtenerAbiertaAsync(_context);
+            if (caja == null)
+                return BadRequest(new { message = "No hay una caja abierta. Abra la caja antes de cobrar." });
+
+            var config = await ConfiguracionService.ObtenerAsync(_context);
+            var (pagos, error) = VentaPagosService.Armar(req.Pagos, venta.Saldo, config, caja.Id, User.Email());
+            if (error != null) return BadRequest(new { message = error });
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            var errorVale = await VentaPagosService.AplicarValesAsync(_context, req.Pagos, pagos, venta.Moneda, venta.Cotizacion);
+            if (errorVale != null) return BadRequest(new { message = errorVale });
+            venta.Pagos.AddRange(pagos);
+            VentaPagosService.Recalcular(venta);
+
+            // Saldo cancelado: recién ahora se descuenta el stock reservado
+            if (venta.Estado == EstadosVenta.Pagada)
+            {
+                var errorStock = await VentaPagosService.DescontarStockAsync(_context, venta);
+                if (errorStock != null) return BadRequest(new { message = errorStock });
+            }
+
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
             return venta;
         }
 
@@ -78,8 +129,6 @@ namespace StockApi.Controllers
                 return BadRequest(new { message = "La venta debe tener al menos un producto." });
             if (!Monedas.EsValida(req.Moneda))
                 return BadRequest(new { message = "Moneda inválida. Use ARS o USD." });
-            if (!MediosPago.Todos.Contains(req.MedioPago))
-                return BadRequest(new { message = "Medio de pago inválido." });
             if (req.Items.Any(i => i.Cantidad <= 0))
                 return BadRequest(new { message = "Las cantidades deben ser mayores a cero." });
             if (req.Items.Any(i => i.Descuento < 0) || req.DescuentoGeneral < 0)
@@ -103,7 +152,6 @@ namespace StockApi.Controllers
                 CajaSesionId = caja.Id,
                 Moneda = req.Moneda,
                 Cotizacion = cotizacion.Valor,
-                MedioPago = req.MedioPago,
                 ClienteNombre = req.ClienteNombre?.Trim(),
                 ClienteDocTipo = string.IsNullOrWhiteSpace(req.ClienteDocNro) ? null : req.ClienteDocTipo,
                 ClienteDocNro = req.ClienteDocNro?.Trim(),
@@ -113,15 +161,9 @@ namespace StockApi.Controllers
                 DescuentoMotivo = req.DescuentoMotivo?.Trim(),
             };
 
-            // Se agrupan cantidades por producto para validar stock correctamente
-            foreach (var grupo in req.Items.GroupBy(i => i.ItemId))
-            {
-                if (!productos.TryGetValue(grupo.Key, out var prod))
-                    return BadRequest(new { message = $"No existe el producto con ID {grupo.Key}." });
-                var cant = grupo.Sum(i => i.Cantidad);
-                if ((prod.Stock ?? 0) < cant)
-                    return BadRequest(new { message = $"Stock insuficiente para \"{prod.Nombre}\". Disponible: {prod.Stock ?? 0}, solicitado: {cant}." });
-            }
+            foreach (var id in ids)
+                if (!productos.ContainsKey(id))
+                    return BadRequest(new { message = $"No existe el producto con ID {id}." });
 
             foreach (var linea in req.Items)
             {
@@ -155,8 +197,7 @@ namespace StockApi.Controllers
                 return BadRequest(new { message = "El descuento general supera el total de la venta." });
 
             venta.Descuento = venta.Items.Sum(i => i.Descuento) + venta.DescuentoGeneral;
-            venta.Total = venta.Subtotal - venta.Descuento;
-            venta.TotalArs = CotizacionService.Convertir(venta.Total, venta.Moneda, Monedas.ARS, venta.Cotizacion);
+            var neto = VentaPagosService.Neto(venta);
 
             // Todo descuento debe quedar justificado (se registra quién y por qué)
             var sinMotivo = venta.Items.Any(i => i.Descuento > 0 && string.IsNullOrWhiteSpace(i.DescuentoMotivo))
@@ -164,13 +205,45 @@ namespace StockApi.Controllers
             if ((venta.DescuentoGeneral > 0 && string.IsNullOrWhiteSpace(venta.DescuentoMotivo)) || sinMotivo)
                 return BadRequest(new { message = "Indique el motivo del descuento (ej. \"Pago contado efectivo\")." });
 
+            // ---------- Pagos (combinados, con recargo de tarjeta, o seña) ----------
+            // Sin pagos explícitos (versión anterior de la app): se cobra todo con MedioPago
+            var pedido = req.Pagos is { Count: > 0 }
+                ? req.Pagos
+                : new List<PagoRequest> { new() { Medio = req.MedioPago, Monto = neto } };
+
+            var config = await ConfiguracionService.ObtenerAsync(_context);
+            var (pagos, errorPagos) = VentaPagosService.Armar(pedido, neto, config, caja.Id, venta.Usuario);
+            if (errorPagos != null) return BadRequest(new { message = errorPagos });
+            var errorVale = await VentaPagosService.AplicarValesAsync(_context, pedido, pagos, venta.Moneda, venta.Cotizacion);
+            if (errorVale != null) return BadRequest(new { message = errorVale });
+            venta.Pagos.AddRange(pagos);
+            VentaPagosService.Recalcular(venta);
+
+            if (venta.Estado == EstadosVenta.Reservada)
+            {
+                if (!req.EsSena)
+                    return BadRequest(new { message = $"Los pagos no cubren el total: faltan {venta.Saldo:N2}. Si es una seña, márquela como seña." });
+                if (pagos.Count == 0)
+                    return BadRequest(new { message = "La seña necesita al menos un pago." });
+                if (string.IsNullOrWhiteSpace(venta.ClienteNombre))
+                    return BadRequest(new { message = "Para una seña indique el nombre del cliente (para identificar la reserva)." });
+            }
+
             // La factura (ARCA) se emite aparte, con "Facturar esta venta": api/facturacion/ventas/{id}/facturar
 
             // ---------- Persistencia (venta + stock en una transacción) ----------
             using var tx = await _context.Database.BeginTransactionAsync();
-            foreach (var linea in venta.Items)
+            if (venta.Estado == EstadosVenta.Pagada)
             {
-                productos[linea.ItemId].Stock = (productos[linea.ItemId].Stock ?? 0) - linea.Cantidad;
+                // Pagada en el momento: se descuenta el stock (respetando lo reservado por señas)
+                var errorStock = await VentaPagosService.DescontarStockAsync(_context, venta);
+                if (errorStock != null) return BadRequest(new { message = errorStock });
+            }
+            else
+            {
+                // Seña: no se descuenta, pero tiene que haber unidades libres para reservar
+                var (_, errorStock) = await VentaPagosService.ValidarDisponibleAsync(_context, venta.Items, null);
+                if (errorStock != null) return BadRequest(new { message = errorStock });
             }
             _context.Ventas.Add(venta);
             await _context.SaveChangesAsync();
@@ -184,23 +257,38 @@ namespace StockApi.Controllers
         [Authorize(Roles = Roles.Gestion)]
         public async Task<ActionResult<Venta>> Anular(int id, [FromBody] AnularVentaRequest req)
         {
-            var venta = await _context.Ventas.Include(v => v.Items).Include(v => v.CajaSesion)
+            var venta = await _context.Ventas.Include(v => v.Items).Include(v => v.Pagos)
                 .FirstOrDefaultAsync(v => v.Id == id);
             if (venta == null) return NotFound();
             if (venta.Anulada) return BadRequest(new { message = "La venta ya está anulada." });
             if (venta.FacturaEstado == EstadosFactura.Emitida)
                 return BadRequest(new { message = "La venta tiene factura emitida: primero anule la factura (Facturación > Anular), que emite la nota de crédito." });
-            if (venta.CajaSesion is { Abierta: false })
-                return BadRequest(new { message = "La caja de esta venta ya fue cerrada. Registre la devolución como movimiento de caja." });
+            if (venta.Items.Any(i => i.CantidadDevuelta > 0))
+                return BadRequest(new { message = "La venta tiene devoluciones registradas: use Devolución para el resto de los productos." });
+
+            // Al anular, los pagos dejan de contar en su caja (= se devuelve el dinero).
+            // Si alguno entró en una caja ya cerrada, la devolución se registra como movimiento de caja.
+            var cajasIds = venta.Pagos.Select(p => p.CajaSesionId).Append(venta.CajaSesionId)
+                .Where(c => c != null).Distinct().ToList();
+            if (await _context.CajaSesiones.AnyAsync(c => cajasIds.Contains(c.Id) && !c.Abierta))
+                return BadRequest(new { message = "Hay pagos de esta venta en una caja ya cerrada. Registre la devolución como gasto en la caja." });
 
             using var tx = await _context.Database.BeginTransactionAsync();
-            var ids = venta.Items.Select(i => i.ItemId).ToList();
-            var productos = await _context.Items.Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
-            foreach (var linea in venta.Items)
+            // El stock sólo vuelve si se había descontado (una seña lo tenía sólo reservado)
+            if (venta.StockDescontado)
             {
-                if (productos.TryGetValue(linea.ItemId, out var prod))
-                    prod.Stock = (prod.Stock ?? 0) + linea.Cantidad;
+                var ids = venta.Items.Select(i => i.ItemId).ToList();
+                var productos = await _context.Items.Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+                foreach (var linea in venta.Items)
+                {
+                    if (productos.TryGetValue(linea.ItemId, out var prod))
+                        prod.Stock = (prod.Stock ?? 0) + linea.Cantidad;
+                }
+                venta.StockDescontado = false;
             }
+
+            // Lo pagado con vales vuelve a esos vales
+            await VentaPagosService.RestituirValesAsync(_context, venta.Pagos);
 
             venta.Anulada = true;
             venta.FechaAnulacion = Hora.Ahora();

@@ -24,7 +24,10 @@ namespace StockApi.Services
         decimal TransferenciasIngresoArs,
         decimal TransferenciasIngresoUsd,
         decimal TransferenciasSalidaArs,
-        decimal TransferenciasSalidaUsd);
+        decimal TransferenciasSalidaUsd,
+        // Dinero en efectivo devuelto a clientes (devoluciones de productos y reintegros de vales)
+        decimal DevolucionesArs,
+        decimal DevolucionesUsd);
 
     public static class CajaService
     {
@@ -37,10 +40,13 @@ namespace StockApi.Services
         /// </summary>
         public static async Task<ResumenCaja> CalcularAsync(AppDbContext context, CajaSesion sesion)
         {
-            var ventas = await context.Ventas
-                .Where(v => v.CajaSesionId == sesion.Id && !v.Anulada)
-                .Select(v => new { v.Moneda, v.MedioPago, v.Total })
+            // Lo cobrado en esta caja: cada pago entra en la caja abierta al cobrarlo
+            // (una seña puede cobrarse en varios días). Los pagos de ventas anuladas no cuentan.
+            var ventas = await context.VentaPagos
+                .Where(p => p.CajaSesionId == sesion.Id && !p.Venta!.Anulada)
+                .Select(p => new { p.Venta!.Moneda, MedioPago = p.Medio, Total = p.Monto + p.Recargo })
                 .ToListAsync();
+            var cantidadVentas = await context.Ventas.CountAsync(v => v.CajaSesionId == sesion.Id && !v.Anulada);
 
             var movimientos = await context.MovimientosCaja
                 .Where(m => m.CajaSesionId == sesion.Id)
@@ -62,6 +68,8 @@ namespace StockApi.Services
             var gasUsd = SumMov(TiposMovimiento.Gasto, Monedas.USD);
             var renArs = SumMov(TiposMovimiento.Rendicion, Monedas.ARS);
             var renUsd = SumMov(TiposMovimiento.Rendicion, Monedas.USD);
+            var devArs = SumMov(TiposMovimiento.Devolucion, Monedas.ARS);
+            var devUsd = SumMov(TiposMovimiento.Devolucion, Monedas.USD);
 
             Dictionary<string, decimal> PorMedio(string moneda) => ventas
                 .Where(v => v.Moneda == moneda)
@@ -74,15 +82,17 @@ namespace StockApi.Services
                 ingArs, ingUsd,
                 gasArs, gasUsd,
                 renArs, renUsd,
-                sesion.FondoInicialArs + ventasArs + ingArs - gasArs - renArs,
-                sesion.FondoInicialUsd + ventasUsd + ingUsd - gasUsd - renUsd,
-                ventas.Count,
+                sesion.FondoInicialArs + ventasArs + ingArs - gasArs - renArs - devArs,
+                sesion.FondoInicialUsd + ventasUsd + ingUsd - gasUsd - renUsd - devUsd,
+                cantidadVentas,
                 PorMedio(Monedas.ARS),
                 PorMedio(Monedas.USD),
                 SumTransf(false, Monedas.ARS),
                 SumTransf(false, Monedas.USD),
                 SumTransf(true, Monedas.ARS),
-                SumTransf(true, Monedas.USD));
+                SumTransf(true, Monedas.USD),
+                devArs,
+                devUsd);
         }
     }
 }

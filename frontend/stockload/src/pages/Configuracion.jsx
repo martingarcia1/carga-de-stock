@@ -49,6 +49,7 @@ const Configuracion = () => {
             body: JSON.stringify({
                 ...c,
                 cotizacionManual: c.cotizacionManual === '' || c.cotizacionManual == null ? null : Number(c.cotizacionManual),
+                recargoDebito: Number(c.recargoDebito || 0),
                 inicioActividades: c.inicioActividades || null
             })
         });
@@ -69,7 +70,7 @@ const Configuracion = () => {
             <div className="flex items-end justify-between flex-wrap gap-4">
                 <div>
                     <h2 className="text-3xl font-display font-bold text-jewelry-light tracking-tight">Configuración</h2>
-                    <p className="text-jewelry-light/60 mt-1">Cotización del dólar. Los datos fiscales están en Facturación › Datos fiscales.</p>
+                    <p className="text-jewelry-light/60 mt-1">Cotización del dólar y recargo de tarjetas. Los datos fiscales están en Facturación › Datos fiscales.</p>
                 </div>
                 <Button onClick={guardar} isLoading={saving} className="gap-2"><Save size={16} /> Guardar</Button>
             </div>
@@ -105,6 +106,22 @@ const Configuracion = () => {
                             ? <><span className="text-jewelry-gold font-semibold">{formatMoney(cotizacion.valor)}</span> ({cotizacion.fuente}{cotizacion.actualizada && `, ${formatFechaHora(cotizacion.actualizada)}`})</>
                             : <span className="text-red-400">no disponible</span>}
                     </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Recargo por tarjeta</CardTitle>
+                    <CardDescription>
+                        Se suma sobre la parte que el cliente paga con tarjeta. El de <strong>crédito</strong> lo carga el vendedor
+                        en cada venta (según las cuotas que ofrezca); el de <strong>débito</strong> es fijo y se configura acá.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <Campo label="Recargo tarjeta de débito (%)" ayuda="0 = sin recargo.">
+                        <input type="number" min="0" max="200" step="0.5" className={fieldClass} value={c.recargoDebito ?? 0}
+                            onChange={e => set('recargoDebito', e.target.value)} />
+                    </Campo>
                 </CardContent>
             </Card>
         </div>

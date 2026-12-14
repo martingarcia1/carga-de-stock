@@ -56,6 +56,8 @@ namespace StockApi.Services
         public async Task<Factura> FacturarVentaAsync(Venta venta, Receptor receptor, string usuario, CancellationToken ct = default)
         {
             if (venta.Anulada) throw new ArcaException("La venta está anulada.");
+            if (venta.Estado == EstadosVenta.Reservada)
+                throw new ArcaException("La venta es una seña con saldo pendiente: se factura cuando se termine de pagar.");
 
             var yaFacturada = await _db.Facturas.AnyAsync(f => f.VentaId == venta.Id && f.Entorno == Entorno
                 && f.Tipo == TiposComprobante.FacturaC && f.Estado == EstadosComprobante.Emitida, ct);
@@ -125,6 +127,8 @@ namespace StockApi.Services
             if (factura.Estado == EstadosComprobante.Anulada) throw new ArcaException("La factura ya está anulada.");
             if (factura.Entorno != Entorno)
                 throw new ArcaException("La factura es de otro entorno de ARCA (pruebas / producción).");
+            if (await _db.Facturas.AnyAsync(x => x.AsociadaId == factura.Id && x.Tipo == TiposComprobante.NotaCreditoC, ct))
+                throw new ArcaException("La factura ya tiene notas de crédito por devoluciones: devuelva el resto de los productos desde la venta (Devolución).");
 
             var cuit = CuitEmisor();
             var hoy = Hora.Hoy();
@@ -176,6 +180,65 @@ namespace StockApi.Services
                 venta.ImporteIva = null;
                 venta.FacturaError = null;
             }
+
+            await GuardarAutorizadoAsync(nota, ct);
+            return nota;
+        }
+
+        /// <summary>
+        /// Nota de crédito C por una devolución parcial (o total) de productos de una factura.
+        /// La factura sigue emitida; la NC queda asociada a ella y a la devolución.
+        /// Guarda todos los cambios pendientes del contexto (devolución, stock, vale) junto con la NC.
+        /// </summary>
+        public async Task<Factura> NotaCreditoDevolucionAsync(Factura factura, decimal importeArs, Devolucion devolucion, string usuario, CancellationToken ct = default)
+        {
+            if (factura.Tipo != TiposComprobante.FacturaC || factura.Estado != EstadosComprobante.Emitida)
+                throw new ArcaException("La factura de la venta no está vigente.");
+            if (factura.Entorno != Entorno)
+                throw new ArcaException("La factura es de otro entorno de ARCA (pruebas / producción).");
+
+            importeArs = Math.Round(importeArs, 2);
+            var yaAcreditado = await _db.Facturas
+                .Where(x => x.AsociadaId == factura.Id && x.Tipo == TiposComprobante.NotaCreditoC)
+                .SumAsync(x => (decimal?)x.Total, ct) ?? 0;
+            if (importeArs <= 0 || yaAcreditado + importeArs > factura.Total + 0.01m)
+                throw new ArcaException($"El importe a acreditar supera lo que queda de la factura ({factura.Total - yaAcreditado:N2}).");
+
+            var cuit = CuitEmisor();
+            var hoy = Hora.Hoy();
+            var asociado = new ComprobanteAsociado(factura.Tipo, factura.PuntoVenta, factura.Numero, cuit, factura.Fecha);
+
+            var (numero, cae) = await PedirCaeAsync(cuit, n => new SolicitudCae(
+                TiposComprobante.NotaCreditoC, factura.PuntoVenta, n, hoy,
+                factura.ReceptorDocTipo, factura.ReceptorDocNro, factura.ReceptorCondicionIvaId,
+                importeArs, asociado), ct);
+
+            var nota = new Factura
+            {
+                Entorno = Entorno,
+                Tipo = TiposComprobante.NotaCreditoC,
+                PuntoVenta = factura.PuntoVenta,
+                Numero = numero,
+                Fecha = hoy,
+                Creada = Hora.Ahora(),
+                Usuario = usuario,
+                VentaId = factura.VentaId,
+                ClienteId = factura.ClienteId,
+                ReceptorNombre = factura.ReceptorNombre,
+                ReceptorDocTipo = factura.ReceptorDocTipo,
+                ReceptorDocNro = factura.ReceptorDocNro,
+                ReceptorCondicionIvaId = factura.ReceptorCondicionIvaId,
+                ReceptorCondicionIva = factura.ReceptorCondicionIva,
+                ReceptorDomicilio = factura.ReceptorDomicilio,
+                ReceptorTelefono = factura.ReceptorTelefono,
+                Total = importeArs,
+                Cae = cae.Cae!,
+                CaeVencimiento = cae.Vence ?? hoy.AddDays(10),
+                AsociadaId = factura.Id,
+                Observaciones = $"Devolución: {devolucion.Motivo}"[..Math.Min(500, 12 + devolucion.Motivo.Length)],
+            };
+            _db.Facturas.Add(nota);
+            devolucion.NotaCredito = nota;
 
             await GuardarAutorizadoAsync(nota, ct);
             return nota;
@@ -283,16 +346,33 @@ namespace StockApi.Services
                 ? monto
                 : Math.Round(monto * venta.Cotizacion, 2);
 
-            var items = (venta?.Items ?? new List<VentaItem>()).Select(i => new
-            {
-                descripcion = i.Descripcion,
-                sku = i.Sku,
-                cantidad = i.Cantidad,
-                precioUnitario = Ars(i.PrecioUnitario),
-                descuento = Ars(i.Descuento),
-                subtotal = Ars(i.Subtotal),
-            }).ToList();
-            var descuentoGeneral = Math.Round(items.Sum(i => i.subtotal) - f.Total, 2);
+            // Nota de crédito de una devolución: sólo los productos devueltos
+            var devolucion = f.Tipo == TiposComprobante.NotaCreditoC
+                ? await _db.Devoluciones.Include(d => d.Items).AsNoTracking().FirstOrDefaultAsync(d => d.NotaCreditoId == f.Id, ct)
+                : null;
+
+            var items = devolucion != null
+                ? devolucion.Items.Select(i => new
+                {
+                    descripcion = i.Descripcion,
+                    sku = (string?)null,
+                    cantidad = i.Cantidad,
+                    precioUnitario = Ars(Math.Round(i.Importe / i.Cantidad, 2)),
+                    descuento = 0m,
+                    subtotal = Ars(i.Importe),
+                }).ToList()
+                : (venta?.Items ?? new List<VentaItem>()).Select(i => new
+                {
+                    descripcion = i.Descripcion,
+                    sku = i.Sku,
+                    cantidad = i.Cantidad,
+                    precioUnitario = Ars(i.PrecioUnitario),
+                    descuento = Ars(i.Descuento),
+                    subtotal = Ars(i.Subtotal),
+                }).ToList();
+            // El recargo por tarjeta está incluido en el total facturado (no en una NC por devolución)
+            var recargo = venta == null || devolucion != null ? 0 : Ars(venta.Recargo);
+            var descuentoGeneral = Math.Round(items.Sum(i => i.subtotal) + recargo - f.Total, 2);
 
             Factura? asociada = f.AsociadaId == null ? null
                 : await _db.Facturas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == f.AsociadaId, ct);
@@ -338,6 +418,7 @@ namespace StockApi.Services
                 },
                 items,
                 descuentoGeneral = descuentoGeneral >= 0.01m ? descuentoGeneral : 0,
+                recargo = recargo >= 0.01m ? recargo : 0,
                 total = f.Total,
                 cae = f.Cae,
                 caeVencimiento = f.CaeVencimiento,

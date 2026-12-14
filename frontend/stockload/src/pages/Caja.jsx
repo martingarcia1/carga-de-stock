@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Banknote, HandCoins, Layers, Loader2, Lock, Scale, Wallet } from 'lucide-react';
+import { ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Banknote, HandCoins, Layers, Loader2, Lock, Scale, Undo2, Wallet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/Card';
 import Button from '../components/Button';
 import { fieldClass, labelClass } from '../components/selectStyles';
@@ -10,6 +10,11 @@ const TIPOS = {
     Ingreso: { label: 'Ingreso', icon: ArrowDownCircle, color: 'text-emerald-400', signo: '+' },
     Gasto: { label: 'Gasto', icon: ArrowUpCircle, color: 'text-red-400', signo: '−' },
     Rendicion: { label: 'Rendición', icon: HandCoins, color: 'text-amber-400', signo: '−' },
+};
+
+// Movimientos que genera el sistema (no se cargan a mano): dinero devuelto a clientes
+const TIPOS_SISTEMA = {
+    Devolucion: { label: 'Devolución', icon: Undo2, color: 'text-sky-400', signo: '−' },
 };
 
 // Cómo se pagó/cobró el movimiento. Sólo el efectivo cambia lo esperado en el cajón.
@@ -137,6 +142,9 @@ const Caja = () => {
                                         <Fila label="+ Ingresos" ars={r.ingresosArs} usd={r.ingresosUsd} />
                                         <Fila label="− Gastos" ars={r.gastosArs} usd={r.gastosUsd} />
                                         <Fila label="− Rendiciones" ars={r.rendicionesArs} usd={r.rendicionesUsd} />
+                                        {(r.devolucionesArs > 0 || r.devolucionesUsd > 0) && (
+                                            <Fila label="− Devoluciones a clientes" ars={r.devolucionesArs} usd={r.devolucionesUsd} />
+                                        )}
                                         <Fila label="Esperado en caja" ars={r.esperadoArs} usd={r.esperadoUsd} className="border-t border-jewelry-gray font-semibold text-jewelry-gold text-base" />
                                     </tbody>
                                 </table>
@@ -233,7 +241,7 @@ const Caja = () => {
                                 {estado.movimientos.length > 0 && (
                                     <div className="pt-3 border-t border-jewelry-gray divide-y divide-jewelry-gray/50 text-sm max-h-72 overflow-y-auto">
                                         {estado.movimientos.map(m => {
-                                            const t = TIPOS[m.tipo];
+                                            const t = TIPOS[m.tipo] || TIPOS_SISTEMA[m.tipo] || TIPOS.Gasto;
                                             return (
                                                 <div key={m.id} className="py-2 flex justify-between gap-3">
                                                     <div className="min-w-0">

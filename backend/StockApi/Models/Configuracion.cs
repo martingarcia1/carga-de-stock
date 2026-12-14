@@ -49,6 +49,10 @@ namespace StockApi.Models
         /// <summary>Si es true, toda venta nueva se marca para facturar por defecto.</summary>
         public bool FacturarPorDefecto { get; set; } = true;
 
+        /// <summary>% de recargo al cobrar con tarjeta de débito (0 = sin recargo). El de crédito lo carga el vendedor.</summary>
+        [Column(TypeName = "decimal(5,2)")]
+        public decimal RecargoDebito { get; set; }
+
         /// <summary>Texto al pie del ticket de la factura (ej. "¡Gracias por su compra!").</summary>
         [MaxLength(250)]
         public string? MensajePie { get; set; }

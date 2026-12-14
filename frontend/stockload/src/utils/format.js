@@ -33,9 +33,10 @@ export const MEDIOS_PAGO = [
     { value: 'Credito', label: 'Tarjeta de crédito' },
     { value: 'Transferencia', label: 'Transferencia' },
     { value: 'MercadoPago', label: 'Mercado Pago / QR' },
+    { value: 'Vale', label: 'Vale a favor' },
 ];
 
-export const labelMedioPago = (v) => MEDIOS_PAGO.find(m => m.value === v)?.label || v;
+export const labelMedioPago = (v) => v === 'Combinado' ? 'Combinado' : (MEDIOS_PAGO.find(m => m.value === v)?.label || v);
 
 export const ESTADOS_FACTURA = {
     NoSolicitada: { label: 'Sin factura', className: 'bg-jewelry-gray/40 text-jewelry-light/60' },

@@ -240,6 +240,9 @@ namespace StockApi.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<decimal>("RecargoDebito")
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<string>("TipoDolar")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -257,6 +260,103 @@ namespace StockApi.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Configuracion");
+                });
+
+            modelBuilder.Entity("StockApi.Models.Devolucion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CajaSesionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Destino")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("MedioReintegro")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int?>("NotaCreditoId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Total")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Usuario")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("ValeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VentaId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Fecha");
+
+                    b.HasIndex("NotaCreditoId");
+
+                    b.HasIndex("ValeId");
+
+                    b.HasIndex("VentaId");
+
+                    b.ToTable("Devoluciones");
+                });
+
+            modelBuilder.Entity("StockApi.Models.DevolucionItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("DevolucionId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Importe")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VentaItemId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DevolucionId");
+
+                    b.ToTable("DevolucionItems");
                 });
 
             modelBuilder.Entity("StockApi.Models.Egreso", b =>
@@ -568,6 +668,54 @@ namespace StockApi.Migrations
                     b.ToTable("Usuarios");
                 });
 
+            modelBuilder.Entity("StockApi.Models.Vale", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClienteNombre")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<decimal>("Monto")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<decimal>("Saldo")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Usuario")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Codigo")
+                        .IsUnique();
+
+                    b.ToTable("Vales");
+                });
+
             modelBuilder.Entity("StockApi.Models.Venta", b =>
                 {
                     b.Property<int>("Id")
@@ -619,6 +767,13 @@ namespace StockApi.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
 
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Pagada");
+
                     b.Property<string>("FacturaError")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -664,6 +819,15 @@ namespace StockApi.Migrations
                     b.Property<int?>("PuntoVenta")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("Recargo")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Saldo")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("StockDescontado")
+                        .HasColumnType("bit");
+
                     b.Property<decimal>("Subtotal")
                         .HasColumnType("decimal(18,2)");
 
@@ -689,6 +853,8 @@ namespace StockApi.Migrations
 
                     b.HasIndex("CajaSesionId");
 
+                    b.HasIndex("Estado");
+
                     b.HasIndex("Fecha");
 
                     b.ToTable("Ventas");
@@ -704,6 +870,11 @@ namespace StockApi.Migrations
 
                     b.Property<int>("Cantidad")
                         .HasColumnType("int");
+
+                    b.Property<int>("CantidadDevuelta")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Descripcion")
                         .HasMaxLength(300)
@@ -749,6 +920,62 @@ namespace StockApi.Migrations
                     b.ToTable("VentaItems");
                 });
 
+            modelBuilder.Entity("StockApi.Models.VentaPago", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CajaSesionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Cuotas")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Medio")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal>("Monto")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("MontoVale")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Recargo")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("RecargoPorcentaje")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("Usuario")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("ValeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VentaId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CajaSesionId");
+
+                    b.HasIndex("Fecha");
+
+                    b.HasIndex("VentaId");
+
+                    b.ToTable("VentaPagos");
+                });
+
             modelBuilder.Entity("StockApi.Models.Arqueo", b =>
                 {
                     b.HasOne("StockApi.Models.CajaSesion", "CajaSesion")
@@ -758,6 +985,41 @@ namespace StockApi.Migrations
                         .IsRequired();
 
                     b.Navigation("CajaSesion");
+                });
+
+            modelBuilder.Entity("StockApi.Models.Devolucion", b =>
+                {
+                    b.HasOne("StockApi.Models.Factura", "NotaCredito")
+                        .WithMany()
+                        .HasForeignKey("NotaCreditoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StockApi.Models.Vale", "Vale")
+                        .WithMany()
+                        .HasForeignKey("ValeId");
+
+                    b.HasOne("StockApi.Models.Venta", "Venta")
+                        .WithMany()
+                        .HasForeignKey("VentaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("NotaCredito");
+
+                    b.Navigation("Vale");
+
+                    b.Navigation("Venta");
+                });
+
+            modelBuilder.Entity("StockApi.Models.DevolucionItem", b =>
+                {
+                    b.HasOne("StockApi.Models.Devolucion", "Devolucion")
+                        .WithMany("Items")
+                        .HasForeignKey("DevolucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Devolucion");
                 });
 
             modelBuilder.Entity("StockApi.Models.Egreso", b =>
@@ -822,6 +1084,17 @@ namespace StockApi.Migrations
                     b.Navigation("Venta");
                 });
 
+            modelBuilder.Entity("StockApi.Models.VentaPago", b =>
+                {
+                    b.HasOne("StockApi.Models.Venta", "Venta")
+                        .WithMany("Pagos")
+                        .HasForeignKey("VentaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Venta");
+                });
+
             modelBuilder.Entity("StockApi.Models.CajaSesion", b =>
                 {
                     b.Navigation("Arqueos");
@@ -829,9 +1102,16 @@ namespace StockApi.Migrations
                     b.Navigation("Movimientos");
                 });
 
+            modelBuilder.Entity("StockApi.Models.Devolucion", b =>
+                {
+                    b.Navigation("Items");
+                });
+
             modelBuilder.Entity("StockApi.Models.Venta", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("Pagos");
                 });
 #pragma warning restore 612, 618
         }

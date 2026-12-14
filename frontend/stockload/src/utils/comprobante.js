@@ -42,7 +42,24 @@ export const ESTILOS_TICKET = `
 export const imprimirComprobante = (venta, config = {}, tipo = 'venta') => {
     const m = venta.moneda;
     const esPresupuesto = tipo === 'presupuesto';
-    const titulo = esPresupuesto ? 'PRESUPUESTO' : 'COMPROBANTE DE VENTA';
+    const esSena = !esPresupuesto && venta.estado === 'Reservada';
+    const titulo = esPresupuesto ? 'PRESUPUESTO' : esSena ? 'COMPROBANTE DE SEÑA' : 'COMPROBANTE DE VENTA';
+    const pagos = venta.pagos || [];
+    const recargo = esPresupuesto ? 0 : Number(venta.recargo || 0);
+    // El presupuesto muestra el precio sin recargos de tarjeta
+    const totalMostrado = esPresupuesto ? Number(venta.total || 0) - Number(venta.recargo || 0) : Number(venta.total || 0);
+
+    const detallePagos = pagos.length === 0
+        ? `<div class="fila grande"><span>Pago</span><span>${esc(labelMedioPago(venta.medioPago))} (${m})</span></div>`
+        : `<div class="seccion">Pagos</div>` + pagos.map(p => `
+            <div class="fila"><span>${esc(labelMedioPago(p.medio))}${p.cuotas > 1 ? ` (${p.cuotas} cuotas)` : ''}</span><span class="r">${formatMoney(p.monto + p.recargo, m)}</span></div>
+            ${pagos.length > 1 || esSena ? `<div class="chico">${formatFechaHora(p.fecha)}</div>` : ''}`).join('');
+
+    const saldo = esSena ? `
+        <hr class="sep-fino">
+        <div class="fila grande"><span>Pagado</span><span>${formatMoney(pagos.reduce((s, p) => s + p.monto + p.recargo, 0), m)}</span></div>
+        <div class="total"><span>SALDO</span><span>${formatMoney(venta.saldo, m)}</span></div>
+        <div class="c chico">El producto queda reservado hasta completar el pago.</div>` : '';
     const numero = `N° ${String(venta.id).padStart(6, '0')}`;
 
     const items = venta.items.map(i => `
@@ -78,11 +95,12 @@ export const imprimirComprobante = (venta, config = {}, tipo = 'venta') => {
             <div class="fila"><span>Subtotal</span><span class="r">${formatMoney(venta.subtotal, m)}</span></div>
             <div class="fila"><span>Descuentos</span><span class="r">-${formatMoney(venta.descuento, m)}</span></div>
             <hr class="sep-fino">` : ''}
-        <div class="total"><span>TOTAL</span><span>${formatMoney(venta.total, m)}</span></div>
-        ${m === 'USD' ? `<div class="fila chico"><span>Equivale a (dólar ${formatMoney(venta.cotizacion)})</span><span class="r">${formatMoney(venta.totalArs)}</span></div>` : ''}
+        ${recargo > 0 ? `<div class="fila"><span>Recargo tarjeta</span><span class="r">+${formatMoney(recargo, m)}</span></div>` : ''}
+        <div class="total"><span>TOTAL</span><span>${formatMoney(totalMostrado, m)}</span></div>
+        ${m === 'USD' ? `<div class="fila chico"><span>Equivale a (dólar ${formatMoney(venta.cotizacion)})</span><span class="r">${formatMoney(totalMostrado * venta.cotizacion)}</span></div>` : ''}
         ${esPresupuesto
-            ? `<hr class="sep"><div class="c chico">Precios sujetos a disponibilidad de stock${m === 'USD' || venta.items.some(i => i.monedaLista === 'USD') ? ' y a la cotización del dólar del día' : ''}.</div>`
-            : `<hr class="sep"><div class="fila grande"><span>Pago</span><span>${esc(labelMedioPago(venta.medioPago))} (${m})</span></div>`}
+            ? `<hr class="sep"><div class="c chico">Precios sujetos a disponibilidad de stock${m === 'USD' || venta.items.some(i => i.monedaLista === 'USD') ? ' y a la cotización del dólar del día' : ''}. Pagando con tarjeta puede aplicarse un recargo.</div>`
+            : `<hr class="sep">${detallePagos}${saldo}`}
         <hr class="sep">
         <div class="c grande">¡Gracias por su ${esPresupuesto ? 'consulta' : 'compra'}!</div>
     </div>
@@ -90,6 +108,37 @@ export const imprimirComprobante = (venta, config = {}, tipo = 'venta') => {
     </body></html>`;
 
     const w = window.open('', '_blank', 'width=420,height=760');
+    if (!w) {
+        alert('El navegador bloqueó la ventana de impresión. Habilite las ventanas emergentes.');
+        return;
+    }
+    w.document.write(html);
+    w.document.close();
+};
+
+/** Ticket del vale a favor (para entregarle al cliente su código y saldo). */
+export const imprimirVale = (vale, venta = {}, config = {}) => {
+    const m = vale.moneda || venta.moneda || 'ARS';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Vale ${esc(vale.codigo)}</title>
+    <style>${ESTILOS_TICKET}</style></head><body><div class="ticket">
+        <div class="negocio">${esc(config.razonSocial || 'MarcelÖ Chavan')}</div>
+        ${config.domicilioComercial ? `<div class="c chico">${esc(config.domicilioComercial)}</div>` : ''}
+        <hr class="sep">
+        <div class="titulo">VALE A FAVOR</div>
+        <div class="aviso">NO VÁLIDO COMO FACTURA</div>
+        <div class="c" style="font-size:30px;font-weight:900;letter-spacing:2px;margin:6px 0">${esc(vale.codigo)}</div>
+        <div class="fila grande"><span>Fecha</span><span>${formatFechaHora(new Date())}</span></div>
+        ${vale.clienteNombre ? `<div class="fila"><span>Cliente</span><span>${esc(vale.clienteNombre)}</span></div>` : ''}
+        ${venta.id ? `<div class="fila"><span>Por devolución de la venta</span><span>N° ${String(venta.id).padStart(6, '0')}</span></div>` : ''}
+        <hr class="sep">
+        <div class="total"><span>SALDO</span><span>${formatMoney(vale.saldo, m)}</span></div>
+        <hr class="sep">
+        <div class="c chico">Presentá este código para usarlo como pago en tu próxima compra.</div>
+    </div>
+    <script>window.onload = () => { window.print(); }</script>
+    </body></html>`;
+
+    const w = window.open('', '_blank', 'width=420,height=600');
     if (!w) {
         alert('El navegador bloqueó la ventana de impresión. Habilite las ventanas emergentes.');
         return;

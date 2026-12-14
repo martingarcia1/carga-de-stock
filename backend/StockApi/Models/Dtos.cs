@@ -18,7 +18,15 @@ namespace StockApi.Models
         public List<VentaItemRequest> Items { get; set; } = new();
 
         public string Moneda { get; set; } = Monedas.ARS;
+
+        /// <summary>Compatibilidad: si no vienen Pagos, se cobra todo con este medio.</summary>
         public string MedioPago { get; set; } = MediosPago.Efectivo;
+
+        /// <summary>Pagos de la venta (uno o varios = pago combinado).</summary>
+        public List<PagoRequest>? Pagos { get; set; }
+
+        /// <summary>True si los pagos no cubren el total: queda como seña y el stock se reserva.</summary>
+        public bool EsSena { get; set; }
 
         public decimal DescuentoGeneral { get; set; }
         public string? DescuentoMotivo { get; set; }
@@ -31,6 +39,55 @@ namespace StockApi.Models
         public string ClienteCondicionIva { get; set; } = CondicionesIva.ConsumidorFinal;
 
         public string? Observaciones { get; set; }
+    }
+
+    public class PagoRequest
+    {
+        /// <summary>Efectivo | Debito | Credito | Transferencia | MercadoPago</summary>
+        public string Medio { get; set; } = MediosPago.Efectivo;
+        /// <summary>Parte del precio que se cancela con este pago, SIN recargo.</summary>
+        public decimal Monto { get; set; }
+        /// <summary>Sólo crédito: % de recargo que carga el vendedor. (Débito usa el de Configuración.)</summary>
+        public decimal RecargoPorcentaje { get; set; }
+        public int? Cuotas { get; set; }
+        /// <summary>Sólo para Medio = Vale: código del vale a favor que se usa.</summary>
+        public string? ValeCodigo { get; set; }
+    }
+
+    // ---------- Devoluciones y vales ----------
+    public class DevolucionItemRequest
+    {
+        public int VentaItemId { get; set; }
+        public int Cantidad { get; set; }
+    }
+
+    public class DevolucionRequest
+    {
+        [Required]
+        public List<DevolucionItemRequest> Items { get; set; } = new();
+        [Required, MaxLength(250)]
+        public string Motivo { get; set; } = string.Empty;
+        /// <summary>Reintegro (dinero) | Vale (saldo a favor; también para un cambio)</summary>
+        public string Destino { get; set; } = DestinosDevolucion.Vale;
+        /// <summary>Si Destino = Reintegro: Efectivo | Transferencia</summary>
+        public string? MedioReintegro { get; set; }
+        /// <summary>Nombre del cliente para el vale (si la venta no lo tiene).</summary>
+        public string? ClienteNombre { get; set; }
+    }
+
+    public class ReintegroValeRequest
+    {
+        /// <summary>Efectivo | Transferencia</summary>
+        public string Medio { get; set; } = MediosMovimiento.Efectivo;
+        /// <summary>Cuánto se devuelve; vacío = todo el saldo.</summary>
+        public decimal? Monto { get; set; }
+    }
+
+    /// <summary>Pagos posteriores de una seña.</summary>
+    public class RegistrarPagosRequest
+    {
+        [Required]
+        public List<PagoRequest> Pagos { get; set; } = new();
     }
 
     public class AnularVentaRequest

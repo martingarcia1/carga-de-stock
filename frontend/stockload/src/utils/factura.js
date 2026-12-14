@@ -108,6 +108,7 @@ export const generarPdf = async (c) => {
             if (it.descuento > 0) fila('  Descuento', `-${formatMoney(it.descuento)}`, 7.5);
         }
         if (c.descuentoGeneral > 0) fila('Descuento', `-${formatMoney(c.descuentoGeneral)}`, 8);
+        if (c.recargo > 0) fila('Recargo financiación tarjeta', `+${formatMoney(c.recargo)}`, 8);
         linea();
         fila('TOTAL', formatMoney(c.total), 11, true);
         linea();

@@ -39,11 +39,51 @@ namespace StockApi.Controllers
 
             var validas = ventas.Where(v => !v.Anulada).ToList();
 
-            var porMedio = validas
-                .GroupBy(v => new { v.MedioPago, v.Moneda })
-                .Select(g => new { medioPago = g.Key.MedioPago, moneda = g.Key.Moneda, cantidad = g.Count(), total = g.Sum(v => v.Total) })
+            // Lo cobrado en el día, pago por pago: incluye señas y saldos de señas de días anteriores
+            var pagos = await _context.VentaPagos
+                .Where(p => p.Fecha >= dia && p.Fecha < sig && !p.Venta!.Anulada)
+                .Select(p => new
+                {
+                    p.VentaId,
+                    p.Fecha,
+                    p.Medio,
+                    p.Monto,
+                    p.Recargo,
+                    p.RecargoPorcentaje,
+                    p.Cuotas,
+                    p.Usuario,
+                    p.Venta!.Moneda,
+                    VentaFecha = p.Venta.Fecha,
+                    p.Venta.ClienteNombre,
+                    p.Venta.Saldo,
+                })
+                .ToListAsync();
+
+            var porMedio = pagos
+                .GroupBy(p => new { p.Medio, p.Moneda })
+                .Select(g => new
+                {
+                    medioPago = g.Key.Medio,
+                    moneda = g.Key.Moneda,
+                    cantidad = g.Count(),
+                    total = g.Sum(p => p.Monto + p.Recargo),
+                    recargo = g.Sum(p => p.Recargo)
+                })
                 .OrderBy(x => x.medioPago).ThenBy(x => x.moneda)
                 .ToList();
+
+            // Señas: ventas del día que quedaron con saldo + cobros de saldo de señas anteriores
+            var senas = new
+            {
+                nuevas = validas.Where(v => v.Estado == EstadosVenta.Reservada)
+                    .Select(v => new { v.Id, v.Fecha, v.ClienteNombre, v.Moneda, total = VentaPagosService.Neto(v), v.Saldo, v.Usuario })
+                    .ToList(),
+                cobrosDeSaldo = pagos.Where(p => p.VentaFecha < dia)
+                    .GroupBy(p => new { p.VentaId, p.ClienteNombre, p.Moneda, p.Saldo })
+                    .Select(g => new { ventaId = g.Key.VentaId, clienteNombre = g.Key.ClienteNombre, moneda = g.Key.Moneda,
+                        cobrado = g.Sum(p => p.Monto + p.Recargo), saldoRestante = g.Key.Saldo })
+                    .ToList(),
+            };
 
             var porVendedor = validas
                 .GroupBy(v => v.Usuario)
@@ -101,6 +141,19 @@ namespace StockApi.Controllers
                 })
                 .ToListAsync();
 
+            // Devoluciones y cambios del día (stock repuesto y qué recibió el cliente)
+            var devoluciones = await _context.Devoluciones
+                .Where(d => d.Fecha >= dia && d.Fecha < sig)
+                .OrderBy(d => d.Fecha)
+                .Select(d => new
+                {
+                    d.Id, d.VentaId, d.Fecha, d.Usuario, d.Motivo, d.Moneda, d.Total, d.Destino, d.MedioReintegro,
+                    vale = d.Vale != null ? d.Vale.Codigo : null,
+                    conNotaCredito = d.NotaCreditoId != null,
+                    productos = d.Items.Select(i => i.Cantidad + " x " + i.Descripcion).ToList(),
+                })
+                .ToListAsync();
+
             // Cajas abiertas ese día (o que seguían abiertas)
             var sesiones = await _context.CajaSesiones
                 .Where(c => (c.FechaApertura >= dia && c.FechaApertura < sig)
@@ -129,14 +182,22 @@ namespace StockApi.Controllers
                     totalEquivalenteArs = validas.Sum(v => v.TotalArs),
                     descuentosArs = validas.Where(v => v.Moneda == Monedas.ARS).Sum(v => v.Descuento),
                     descuentosUsd = validas.Where(v => v.Moneda == Monedas.USD).Sum(v => v.Descuento),
-                    unidadesVendidas = validas.Sum(v => v.Items.Sum(i => i.Cantidad))
+                    unidadesVendidas = validas.Sum(v => v.Items.Sum(i => i.Cantidad)),
+                    // Cobrado en el día (pagos), que puede diferir de lo vendido por las señas
+                    cobradoArs = pagos.Where(p => p.Moneda == Monedas.ARS).Sum(p => p.Monto + p.Recargo),
+                    cobradoUsd = pagos.Where(p => p.Moneda == Monedas.USD).Sum(p => p.Monto + p.Recargo),
+                    recargosArs = pagos.Where(p => p.Moneda == Monedas.ARS).Sum(p => p.Recargo),
+                    recargosUsd = pagos.Where(p => p.Moneda == Monedas.USD).Sum(p => p.Recargo),
+                    senasPendientes = validas.Count(v => v.Estado == EstadosVenta.Reservada)
                 },
                 porMedio,
+                senas,
                 porVendedor,
                 descuentos,
                 facturacion,
                 cajas,
                 egresos,
+                devoluciones,
                 anuladas = ventas.Where(v => v.Anulada)
                     .Select(v => new { v.Id, v.Fecha, v.Usuario, v.Total, v.Moneda, v.UsuarioAnulacion, v.MotivoAnulacion })
             });

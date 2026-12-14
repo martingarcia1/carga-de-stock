@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileText, Loader2, Plus, Printer, X, Ban } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Loader2, Plus, Printer, X, Ban, Wallet, Undo2, Ticket } from 'lucide-react';
+import DevolucionModal from '../components/DevolucionModal';
+import ValesModal from '../components/ValesModal';
+import PagosEditor from '../components/PagosEditor';
+import { PAGO_VACIO, resolverPagos } from '../utils/pagos';
 import { Card, CardContent } from '../components/Card';
 import Button from '../components/Button';
 import { fieldClass, labelClass } from '../components/selectStyles';
@@ -15,12 +19,90 @@ import ComprobanteModal from '../components/ComprobanteModal';
 
 const EstadoFactura = ({ venta }) => {
     if (venta.anulada) return <span className="px-2 py-0.5 rounded text-xs bg-red-500/10 text-red-400">Anulada</span>;
+    if (venta.estado === 'Reservada')
+        return <span className="px-2 py-0.5 rounded text-xs whitespace-nowrap bg-amber-500/10 text-amber-400">Seña · debe {formatMoney(venta.saldo, venta.moneda)}</span>;
     const e = ESTADOS_FACTURA[venta.facturaEstado] || ESTADOS_FACTURA.NoSolicitada;
     const letra = letraComprobante(venta.tipoComprobante);
     return <span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${e.className}`}>{e.label}{letra && venta.facturaEstado !== 'NoSolicitada' ? ` ${letra}` : ''}</span>;
 };
 
+/** Cobro del saldo de una seña (uno o varios medios de pago). Al completarlo se descuenta el stock. */
+const CobrarSaldo = ({ venta, onClose, onCobrada }) => {
+    const [pagos, setPagos] = useState([PAGO_VACIO]);
+    const [recargoDebito, setRecargoDebito] = useState(0);
+    const [guardando, setGuardando] = useState(false);
+    const [error, setError] = useState('');
+    const m = venta.moneda;
+    const cobro = resolverPagos(pagos, venta.saldo, recargoDebito, true);
+
+    useEffect(() => {
+        apiFetch(`${API_URL}/configuracion/publica`).then(async r => r.ok && setRecargoDebito((await r.json()).recargoDebito || 0));
+    }, []);
+
+    const cobrar = async () => {
+        setError('');
+        if (cobro.excedido) return setError('Los pagos superan el saldo.');
+        if (cobro.payload.length === 0) return setError('Indicá cuánto paga el cliente.');
+        setGuardando(true);
+        const res = await apiFetch(`${API_URL}/ventas/${venta.id}/pagos`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pagos: cobro.payload })
+        });
+        setGuardando(false);
+        if (res.ok) onCobrada(await res.json());
+        else setError(await leerError(res));
+    };
+
+    return (
+        <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={e => { e.stopPropagation(); onClose(); }}>
+            <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-jewelry-gray bg-jewelry-darker p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                <div className="flex items-start justify-between">
+                    <div>
+                        <h3 className="text-lg font-display font-semibold text-jewelry-light">Cobrar saldo · Seña #{venta.id}</h3>
+                        <p className="text-sm text-jewelry-light/60">{venta.clienteNombre}</p>
+                    </div>
+                    <button onClick={onClose} className="text-jewelry-light/50 hover:text-jewelry-light"><X size={20} /></button>
+                </div>
+                <div className="flex justify-between text-sm">
+                    <span className="text-jewelry-light/70">Saldo pendiente</span>
+                    <span className="text-lg font-semibold text-amber-400">{formatMoney(venta.saldo, m)}</span>
+                </div>
+                <div className="flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setPagos([{ ...PAGO_VACIO, monto: String(venta.saldo) }])}>Paga todo</Button>
+                    <span className="text-xs text-jewelry-light/50 self-center">o cargá un pago parcial</span>
+                </div>
+                <PagosEditor pagos={pagos} onChange={setPagos} aCubrir={venta.saldo} moneda={m} recargoDebito={recargoDebito} esSena />
+                <div className="border-t border-jewelry-gray pt-3 space-y-1 text-sm">
+                    {cobro.recargoTotal > 0 && <div className="flex justify-between text-amber-400"><span>Recargo tarjeta</span><span>+{formatMoney(cobro.recargoTotal, m)}</span></div>}
+                    <div className="flex justify-between text-base font-semibold text-jewelry-light"><span>Cobra ahora</span><span>{formatMoney(cobro.totalCobrar, m)}</span></div>
+                    <div className="flex justify-between text-jewelry-light/70">
+                        <span>Queda debiendo</span><span>{cobro.falta > 0 ? formatMoney(cobro.falta, m) : 'Nada: se completa la venta'}</span>
+                    </div>
+                </div>
+                {cobro.falta <= 0 && cobro.cubierto > 0 && (
+                    <p className="text-xs text-emerald-400">Al completar el pago se descuenta el stock y la venta queda lista para facturar.</p>
+                )}
+                {error && <p className="text-sm text-red-400">{error}</p>}
+                <Button className="w-full" onClick={cobrar} isLoading={guardando} disabled={guardando || cobro.cubierto <= 0}>Registrar pago</Button>
+            </div>
+        </div>
+    );
+};
+
 const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
+    const [cobrando, setCobrando] = useState(false);
+    const [devolviendo, setDevolviendo] = useState(false);
+    const [devoluciones, setDevoluciones] = useState([]);
+    const tieneDevoluciones = venta.items.some(i => i.cantidadDevuelta > 0);
+    const puedeDevolver = !venta.anulada && venta.estado !== 'Reservada' && venta.items.some(i => i.cantidad > (i.cantidadDevuelta || 0));
+
+    const cargarDevoluciones = useCallback(async () => {
+        if (!venta.items.some(i => i.cantidadDevuelta > 0)) return setDevoluciones([]);
+        const res = await apiFetch(`${API_URL}/ventas/${venta.id}/devoluciones`);
+        if (res.ok) setDevoluciones(await res.json());
+    }, [venta]);
+    useEffect(() => { cargarDevoluciones(); }, [cargarDevoluciones]);
     const [accion, setAccion] = useState('');
     const [error, setError] = useState('');
     const [motivoAnulacion, setMotivoAnulacion] = useState('');
@@ -67,7 +149,10 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                             {venta.items.map(i => (
                                 <tr key={i.id}>
                                     <td className="py-2">
-                                        <p className="text-jewelry-light">{i.cantidad} × {i.descripcion}</p>
+                                        <p className="text-jewelry-light">
+                                            {i.cantidad} × {i.descripcion}
+                                            {i.cantidadDevuelta > 0 && <span className="ml-2 px-1.5 py-0.5 rounded text-[11px] bg-sky-500/10 text-sky-300">{i.cantidadDevuelta} devuelta{i.cantidadDevuelta > 1 ? 's' : ''}</span>}
+                                        </p>
                                         <p className="text-xs text-jewelry-light/50">
                                             {i.sku} {i.monedaLista !== m && <>· lista {formatMoney(i.precioLista, i.monedaLista)}</>}
                                             {i.descuentoMotivo && <> · <span className="text-jewelry-gold">{i.descuentoMotivo}</span></>}
@@ -84,6 +169,21 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                     <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-1 text-jewelry-light/70">
                             <p>Pago: <span className="text-jewelry-light">{labelMedioPago(venta.medioPago)} ({m})</span></p>
+                            {venta.pagos?.length > 0 && (
+                                <div className="rounded-md border border-jewelry-gray/60 p-2 space-y-1">
+                                    {venta.pagos.map(p => (
+                                        <div key={p.id} className="text-xs">
+                                            <div className="flex justify-between gap-2">
+                                                <span className="text-jewelry-light">{labelMedioPago(p.medio)}{p.cuotas > 1 && ` · ${p.cuotas} cuotas`}</span>
+                                                <span className="text-jewelry-light">{formatMoney(p.monto + p.recargo, m)}</span>
+                                            </div>
+                                            <div className="text-jewelry-light/50">
+                                                {formatFechaHora(p.fecha)}{p.recargo > 0 && ` · incluye recargo ${p.recargoPorcentaje}% (${formatMoney(p.recargo, m)})`}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             <p>Cotización: <span className="text-jewelry-light">{formatMoney(venta.cotizacion)}</span></p>
                             {venta.descuentoGeneral > 0 && <p>Desc. general: <span className="text-jewelry-gold">−{formatMoney(venta.descuentoGeneral, m)}</span></p>}
                             {venta.descuentoMotivo && <p>Motivo desc.: <span className="text-jewelry-light">{venta.descuentoMotivo}</span></p>}
@@ -95,10 +195,18 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                         <div className="space-y-1 text-right">
                             <p className="text-jewelry-light/70">Subtotal {formatMoney(venta.subtotal, m)}</p>
                             {venta.descuento > 0 && <p className="text-jewelry-gold">Descuentos −{formatMoney(venta.descuento, m)}</p>}
+                            {venta.recargo > 0 && <p className="text-amber-400">Recargo tarjeta +{formatMoney(venta.recargo, m)}</p>}
                             <p className="text-xl font-semibold text-jewelry-light">{formatMoney(venta.total, m)}</p>
                             {m === 'USD' && <p className="text-xs text-jewelry-light/50">≈ {formatMoney(venta.totalArs)}</p>}
                         </div>
                     </div>
+
+                    {venta.estado === 'Reservada' && !venta.anulada && (
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-1">
+                            <p className="text-amber-300 font-medium">Seña: el cliente debe {formatMoney(venta.saldo, m)}</p>
+                            <p className="text-xs text-jewelry-light/60">El producto está reservado y el stock se descuenta cuando se complete el pago. Recién ahí se puede facturar.</p>
+                        </div>
+                    )}
 
                     <div className="rounded-lg border border-jewelry-gray p-3 space-y-1">
                         <div className="flex items-center gap-2"><span className="text-jewelry-light/70">Facturación:</span> <EstadoFactura venta={venta} /></div>
@@ -114,9 +222,32 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                         {venta.anulada && <p className="text-xs text-red-400">Anulada por {venta.usuarioAnulacion} el {formatFechaHora(venta.fechaAnulacion)}: {venta.motivoAnulacion}</p>}
                     </div>
 
+                    {devoluciones.length > 0 && (
+                        <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2">
+                            <p className="text-sky-300 font-medium">Devoluciones / cambios</p>
+                            {devoluciones.map(d => (
+                                <div key={d.id} className="text-xs space-y-0.5">
+                                    <div className="flex justify-between gap-2">
+                                        <span className="text-jewelry-light">{d.items.map(i => `${i.cantidad}× ${i.descripcion}`).join(', ')}</span>
+                                        <span className="text-jewelry-light whitespace-nowrap">{formatMoney(d.total, d.moneda)}</span>
+                                    </div>
+                                    <p className="text-jewelry-light/50">
+                                        {formatFechaHora(d.fecha)} · {d.usuario} · {d.motivo} ·{' '}
+                                        {d.destino === 'Vale' ? `vale ${d.vale?.codigo}${d.vale?.saldo > 0 ? ` (saldo ${formatMoney(d.vale.saldo, d.moneda)})` : ' (usado)'}` : `devuelto en ${d.medioReintegro?.toLowerCase()}`}
+                                        {d.notaCredito && <> · <button className="underline text-emerald-400" onClick={() => setVerFactura({ facturaId: d.notaCreditoId })}>NC {d.notaCredito}</button></>}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
                     {confirmandoAnular && (
                         <div className="rounded-lg border border-red-500/30 p-3 space-y-2">
-                            <p className="text-red-400">Se devolverá el stock y la venta dejará de contar en la caja.</p>
+                            <p className="text-red-400">
+                                {venta.estado === 'Reservada'
+                                    ? 'Se libera la reserva y lo pagado de la seña deja de contar en la caja (se le devuelve al cliente).'
+                                    : 'Se devolverá el stock y la venta dejará de contar en la caja.'}
+                            </p>
                             <input className={fieldClass} value={motivoAnulacion} onChange={e => setMotivoAnulacion(e.target.value)} placeholder="Motivo de la anulación" autoFocus />
                             <div className="flex gap-2 justify-end">
                                 <Button variant="ghost" size="sm" onClick={() => setConfirmandoAnular(false)}>Cancelar</Button>
@@ -129,9 +260,18 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                 </div>
 
                 <div className="flex flex-wrap justify-end gap-2 p-4 border-t border-jewelry-gray">
-                    {esGestion && !venta.anulada && venta.facturaEstado !== 'Emitida' && !confirmandoAnular && (
+                    {esGestion && !venta.anulada && venta.facturaEstado !== 'Emitida' && !tieneDevoluciones && !confirmandoAnular && (
                         <Button variant="danger" size="sm" onClick={() => setConfirmandoAnular(true)} className="gap-1"><Ban size={14} /> Anular</Button>
                     )}
+                    {puedeDevolver && (
+                        <Button variant="outline" size="sm" onClick={() => setDevolviendo(true)} className="gap-1"><Undo2 size={14} /> Devolución / cambio</Button>
+                    )}
+                    {venta.estado === 'Reservada' && !venta.anulada ? (
+                        <>
+                            <Button size="sm" variant="secondary" onClick={() => imprimirComprobante(venta, config, 'venta')} className="gap-1"><Printer size={14} /> Comprobante de seña</Button>
+                            <Button size="sm" onClick={() => setCobrando(true)} className="gap-1"><Wallet size={14} /> Cobrar saldo</Button>
+                        </>
+                    ) : <>
                     {!venta.anulada && venta.facturaEstado !== 'Emitida' && (
                         <Button variant="outline" size="sm" onClick={() => setFacturando(true)} className="gap-1"><FileText size={14} /> Facturar</Button>
                     )}
@@ -143,8 +283,17 @@ const DetalleVenta = ({ venta, config, esGestion, onClose, onActualizada }) => {
                             <Button size="sm" onClick={() => imprimirComprobante(venta, config, 'venta')} className="gap-1"><Printer size={14} /> Comprobante de venta</Button>
                         </>
                     )}
+                    </>}
                 </div>
             </div>
+
+            {cobrando && (
+                <CobrarSaldo venta={venta} onClose={() => setCobrando(false)}
+                    onCobrada={(v) => { setCobrando(false); onActualizada(v); }} />
+            )}
+            {devolviendo && (
+                <DevolucionModal venta={venta} config={config} onClose={() => setDevolviendo(false)} onRegistrada={recargar} />
+            )}
 
             {facturando && (
                 <div onClick={e => e.stopPropagation()}>
@@ -172,6 +321,7 @@ const VentasList = () => {
     const [filtros, setFiltros] = useState({ desde: hoyISO(), hasta: hoyISO(), facturaEstado: '', soloConDescuento: false });
     const [seleccionada, setSeleccionada] = useState(null);
     const [config, setConfig] = useState({});
+    const [viendoVales, setViendoVales] = useState(false);
 
     const cargar = useCallback(async () => {
         setLoading(true);
@@ -180,6 +330,7 @@ const VentasList = () => {
         if (filtros.hasta) params.set('hasta', filtros.hasta);
         if (filtros.facturaEstado) params.set('facturaEstado', filtros.facturaEstado);
         if (filtros.soloConDescuento) params.set('soloConDescuento', 'true');
+        if (filtros.soloSenas) params.set('estado', 'Reservada');
         try {
             const res = await apiFetch(`${API_URL}/ventas?${params}`);
             if (res.ok) {
@@ -212,7 +363,10 @@ const VentasList = () => {
                     <h2 className="text-3xl font-display font-bold text-jewelry-light tracking-tight">Ventas</h2>
                     <p className="text-jewelry-light/60 mt-1">{esGestion ? 'Todas las ventas del local.' : 'Sus ventas registradas.'}</p>
                 </div>
-                <Button onClick={() => navigate('/ventas/nueva')} className="gap-2"><Plus size={18} /> Nueva venta</Button>
+                <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => setViendoVales(true)} className="gap-2"><Ticket size={18} /> Vales a favor</Button>
+                    <Button onClick={() => navigate('/ventas/nueva')} className="gap-2"><Plus size={18} /> Nueva venta</Button>
+                </div>
             </div>
 
             <Card>
@@ -232,10 +386,16 @@ const VentasList = () => {
                             {Object.entries(ESTADOS_FACTURA).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                         </select>
                     </div>
-                    <label className="flex items-center gap-2 h-10 text-sm text-jewelry-light cursor-pointer">
-                        <input type="checkbox" className="accent-jewelry-gold" checked={filtros.soloConDescuento} onChange={e => setFiltro('soloConDescuento', e.target.checked)} />
-                        Sólo con descuento
-                    </label>
+                    <div className="flex flex-col justify-center gap-1 text-sm text-jewelry-light">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" className="accent-jewelry-gold" checked={filtros.soloConDescuento} onChange={e => setFiltro('soloConDescuento', e.target.checked)} />
+                            Sólo con descuento
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-amber-400">
+                            <input type="checkbox" className="accent-jewelry-gold" checked={!!filtros.soloSenas} onChange={e => setFiltro('soloSenas', e.target.checked)} />
+                            Señas pendientes (todas las fechas)
+                        </label>
+                    </div>
                 </CardContent>
             </Card>
 
@@ -283,6 +443,8 @@ const VentasList = () => {
                     </div>
                 </div>
             </Card>
+
+            {viendoVales && <ValesModal config={config} onClose={() => setViendoVales(false)} />}
 
             {seleccionada && (
                 <DetalleVenta venta={seleccionada} config={config} esGestion={esGestion}

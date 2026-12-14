@@ -65,11 +65,32 @@ namespace StockApi.Models
         [MaxLength(250)]
         public string? DescuentoMotivo { get; set; }
 
+        /// <summary>
+        /// Total a cobrar: Subtotal - Descuento + Recargo. Incluye el recargo de las tarjetas,
+        /// porque es lo que paga el cliente y lo que se factura.
+        /// </summary>
         [Column(TypeName = "decimal(18,2)")]
         public decimal Total { get; set; }
 
         [Column(TypeName = "decimal(18,2)")]
         public decimal TotalArs { get; set; }
+
+        /// <summary>Suma de los recargos por tarjeta de los pagos registrados.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal Recargo { get; set; }
+
+        /// <summary>Lo que falta pagar del precio (sin contar recargos). 0 = pagada.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal Saldo { get; set; }
+
+        /// <summary>Pagada | Reservada (seña con saldo pendiente).</summary>
+        [MaxLength(20)]
+        public string Estado { get; set; } = EstadosVenta.Pagada;
+
+        /// <summary>False mientras la venta está reservada: el stock se descuenta al completar el pago.</summary>
+        public bool StockDescontado { get; set; }
+
+        public List<VentaPago> Pagos { get; set; } = new();
 
         [MaxLength(500)]
         public string? Observaciones { get; set; }
@@ -111,6 +132,59 @@ namespace StockApi.Models
         public List<VentaItem> Items { get; set; } = new();
     }
 
+    /// <summary>
+    /// Un cobro de la venta. Una venta puede tener varios (pago combinado) y, si es una seña,
+    /// pagos en distintos días: cada uno entra a la caja abierta en el momento de cobrarlo.
+    /// Todos los importes están en la moneda de la venta.
+    /// </summary>
+    [Table("VentaPagos")]
+    public class VentaPago
+    {
+        [Key]
+        public int Id { get; set; }
+
+        public int VentaId { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        [ForeignKey(nameof(VentaId))]
+        public Venta? Venta { get; set; }
+
+        public DateTime Fecha { get; set; }
+
+        /// <summary>Efectivo | Debito | Credito | Transferencia | MercadoPago</summary>
+        [MaxLength(30)]
+        public string Medio { get; set; } = MediosPago.Efectivo;
+
+        /// <summary>Parte del precio que cancela este pago (sin recargo).</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal Monto { get; set; }
+
+        [Column(TypeName = "decimal(5,2)")]
+        public decimal RecargoPorcentaje { get; set; }
+
+        /// <summary>Recargo por tarjeta sobre el Monto. El cliente paga Monto + Recargo.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal Recargo { get; set; }
+
+        /// <summary>Cuotas de la tarjeta de crédito (informativo).</summary>
+        public int? Cuotas { get; set; }
+
+        /// <summary>Si el pago es con vale: el vale usado y cuánto se descontó de su saldo (en la moneda del vale).</summary>
+        public int? ValeId { get; set; }
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? MontoVale { get; set; }
+
+        /// <summary>Caja abierta en la que entró el dinero.</summary>
+        public int? CajaSesionId { get; set; }
+
+        [MaxLength(100)]
+        public string Usuario { get; set; } = string.Empty;
+
+        [NotMapped]
+        public decimal TotalCobrado => Monto + Recargo;
+    }
+
     [Table("VentaItems")]
     public class VentaItem
     {
@@ -135,6 +209,9 @@ namespace StockApi.Models
         public string? Sku { get; set; }
 
         public int Cantidad { get; set; }
+
+        /// <summary>Unidades de esta línea que el cliente devolvió (ver Devoluciones).</summary>
+        public int CantidadDevuelta { get; set; }
 
         /// <summary>Precio de lista del producto en su moneda original.</summary>
         [Column(TypeName = "decimal(18,2)")]

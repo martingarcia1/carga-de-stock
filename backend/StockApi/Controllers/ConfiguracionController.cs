@@ -33,7 +33,7 @@ namespace StockApi.Controllers
         public async Task<ActionResult<object>> GetPublica()
         {
             var c = await ConfiguracionService.ObtenerAsync(_context);
-            return Ok(new { c.CondicionFiscal, c.FacturarPorDefecto, c.ArcaHabilitado, c.RazonSocial });
+            return Ok(new { c.CondicionFiscal, c.FacturarPorDefecto, c.ArcaHabilitado, c.RazonSocial, c.RecargoDebito });
         }
 
         // GET: api/Configuracion
@@ -47,14 +47,18 @@ namespace StockApi.Controllers
         public async Task<ActionResult<Configuracion>> Put([FromBody] Configuracion req)
         {
             // Los datos fiscales se editan en Facturación > Datos fiscales (api/facturacion/datos):
-            // acá sólo se guarda la cotización del dólar.
+            // acá se guardan la cotización del dólar y el recargo de débito.
             if (!CotizacionService.TiposValidos.Contains(req.TipoDolar))
                 return BadRequest(new { message = "Tipo de dólar inválido." });
             if (req.UsarCotizacionManual && !(req.CotizacionManual > 0))
                 return BadRequest(new { message = "Ingrese una cotización manual mayor a cero." });
+            if (req.RecargoDebito < 0 || req.RecargoDebito > VentaPagosService.RecargoMaximo)
+                return BadRequest(new { message = "El recargo de débito debe estar entre 0% y 200%." });
 
             var c = await ConfiguracionService.ObtenerAsync(_context);
             var tipoAnterior = c.TipoDolar;
+
+            c.RecargoDebito = Math.Round(req.RecargoDebito, 2);
 
             c.TipoDolar = req.TipoDolar;
             c.UsarCotizacionManual = req.UsarCotizacionManual;

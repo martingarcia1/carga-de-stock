@@ -74,6 +74,12 @@ const TicketFactura = ({ comprobante: c, qr }) => {
                     <Fila izq="Descuento general" der={`-${formatMoney(c.descuentoGeneral)}`} />
                 </>
             )}
+            {c.recargo > 0 && (
+                <>
+                    <Separador fino />
+                    <Fila izq="Recargo financiación tarjeta" der={`+${formatMoney(c.recargo)}`} />
+                </>
+            )}
             <Separador />
             <Fila izq="TOTAL" der={formatMoney(c.total)} estilo={{ fontSize: 22, fontWeight: 900, margin: '4px 0', flexWrap: 'wrap' }} />
             <Separador />
