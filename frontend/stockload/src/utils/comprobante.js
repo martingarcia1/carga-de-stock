@@ -146,3 +146,59 @@ export const imprimirVale = (vale, venta = {}, config = {}) => {
     w.document.write(html);
     w.document.close();
 };
+
+const TITULOS_MOVIMIENTO = {
+    Ingreso: 'COMPROBANTE DE INGRESO',
+    Gasto: 'COMPROBANTE DE EGRESO',
+    Rendicion: 'RENDICIÓN DE CAJA',
+    Devolucion: 'DEVOLUCIÓN A CLIENTE',
+};
+
+/** Abre la ventana de impresión enseguida (en el clic), para que el navegador no la bloquee mientras se guarda. */
+export const abrirVentanaImpresion = () => window.open('', '_blank', 'width=420,height=600');
+
+/**
+ * Comprobante interno de un movimiento de caja (ingreso, egreso, rendición o devolución),
+ * con línea de firma. Si se pasa una ventana ya abierta, se imprime en ella.
+ */
+export const imprimirMovimiento = (m, config = {}, ventana = null) => {
+    const titulo = TITULOS_MOVIMIENTO[m.tipo] || 'MOVIMIENTO DE CAJA';
+    const esSalida = m.tipo !== 'Ingreso';
+    const medio = m.medioPago === 'Combinado'
+        ? `<div class="fila"><span>Efectivo</span><span class="r">${formatMoney(m.montoEfectivo, m.moneda)}</span></div>
+           <div class="fila"><span>Transferencia</span><span class="r">${formatMoney(m.montoTransferencia, m.moneda)}</span></div>`
+        : `<div class="fila"><span>Medio</span><span class="r">${esc(m.medioPago || 'Efectivo')}</span></div>`;
+    const firma = m.tipo === 'Rendicion' ? `Recibí conforme${m.recibidoPor ? `: ${esc(m.recibidoPor)}` : ''}`
+        : m.tipo === 'Ingreso' ? 'Entregó' : 'Recibió';
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${titulo} N° ${m.id}</title>
+    <style>${ESTILOS_TICKET} .firma { margin-top: 28px; border-top: 1px solid #000; padding-top: 3px; text-align: center; font-size: 12px; }</style></head><body><div class="ticket">
+        <div class="negocio">${esc(config.razonSocial || 'MarcelÖ Chavan')}</div>
+        <hr class="sep">
+        <div class="titulo">${titulo}</div>
+        <div class="aviso">COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA</div>
+        <div class="c grande">N° ${String(m.id).padStart(6, '0')}</div>
+        <div class="c">${formatFechaHora(m.fecha)}</div>
+        <hr class="sep">
+        <div class="seccion">Concepto</div>
+        <div class="grande">${esc(m.concepto)}</div>
+        ${m.recibidoPor ? `<div>Recibe: ${esc(m.recibidoPor)}</div>` : ''}
+        <hr class="sep">
+        ${medio}
+        <hr class="sep-fino">
+        <div class="total"><span>${esSalida ? 'EGRESO' : 'INGRESO'}</span><span>${esSalida ? '-' : '+'}${formatMoney(m.monto, m.moneda)}</span></div>
+        <hr class="sep">
+        <div class="chico">Registró: ${esc(m.usuario)}</div>
+        <div class="firma">${firma}</div>
+    </div>
+    <script>window.onload = () => { window.print(); }</script>
+    </body></html>`;
+
+    const w = ventana || abrirVentanaImpresion();
+    if (!w) {
+        alert('El navegador bloqueó la ventana de impresión. Habilite las ventanas emergentes.');
+        return;
+    }
+    w.document.write(html);
+    w.document.close();
+};

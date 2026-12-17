@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Banknote, HandCoins, Layers, Loader2, Lock, Scale, Undo2, Wallet } from 'lucide-react';
+import { ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Banknote, HandCoins, Layers, Loader2, Lock, Printer, Scale, Undo2, Wallet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/Card';
 import Button from '../components/Button';
 import { fieldClass, labelClass } from '../components/selectStyles';
 import { apiFetch, API_URL } from '../utils/api';
 import { formatFechaHora, formatMoney, labelMedioPago, leerError } from '../utils/format';
+import { abrirVentanaImpresion, imprimirMovimiento } from '../utils/comprobante';
 
 const TIPOS = {
     Ingreso: { label: 'Ingreso', icon: ArrowDownCircle, color: 'text-emerald-400', signo: '+' },
@@ -55,6 +56,19 @@ const Caja = () => {
     const [mov, setMov] = useState({ tipo: 'Gasto', moneda: 'ARS', monto: '', concepto: '', recibidoPor: '', medioPago: 'Efectivo', montoTransferencia: '' });
     const [conteo, setConteo] = useState({ ars: '', usd: '', observaciones: '' });
     const [confirmarCierre, setConfirmarCierre] = useState(false);
+    const [config, setConfig] = useState({});
+    // Imprimir el comprobante al registrar un movimiento (preferencia guardada en esta PC)
+    const [imprimirAlRegistrar, setImprimirAlRegistrar] = useState(() => {
+        try { return localStorage.getItem('caja.imprimirMovimiento') !== 'no'; } catch { return true; }
+    });
+    const cambiarImprimir = (v) => {
+        setImprimirAlRegistrar(v);
+        try { localStorage.setItem('caja.imprimirMovimiento', v ? 'si' : 'no'); } catch { /* sin almacenamiento */ }
+    };
+
+    useEffect(() => {
+        apiFetch(`${API_URL}/configuracion/publica`).then(async r => r.ok && setConfig(await r.json()));
+    }, []);
 
     const cargar = useCallback(async () => {
         const [r1, r2] = await Promise.all([
@@ -70,6 +84,8 @@ const Caja = () => {
 
     const enviar = async (clave, url, body, onOk) => {
         setSaving(clave); setError('');
+        // La ventana de impresión se abre en el clic: si se abre después de guardar, el navegador la bloquea
+        const ventana = url === 'movimientos' && imprimirAlRegistrar ? abrirVentanaImpresion() : null;
         const res = await apiFetch(`${API_URL}/caja/${url}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -77,10 +93,14 @@ const Caja = () => {
         });
         setSaving('');
         if (res.ok) {
-            setEstado(await res.json());
+            const nuevo = await res.json();
+            setEstado(nuevo);
+            // Los movimientos vienen del más nuevo al más viejo: el primero es el recién registrado
+            if (ventana && nuevo.movimientos?.length) imprimirMovimiento(nuevo.movimientos[0], config, ventana);
             onOk?.();
             if (url === 'cerrar' || url === 'abrir') cargar();
         } else {
+            ventana?.close();
             setError(await leerError(res));
         }
     };
@@ -237,6 +257,10 @@ const Caja = () => {
                                         () => setMov({ ...mov, monto: '', concepto: '', recibidoPor: '', montoTransferencia: '' }))}>
                                     Registrar {TIPOS[mov.tipo].label.toLowerCase()}
                                 </Button>
+                                <label className="flex items-center gap-2 text-xs text-jewelry-light/70 cursor-pointer">
+                                    <input type="checkbox" className="accent-jewelry-gold" checked={imprimirAlRegistrar} onChange={e => cambiarImprimir(e.target.checked)} />
+                                    <Printer size={13} /> Imprimir comprobante al registrar
+                                </label>
 
                                 {estado.movimientos.length > 0 && (
                                     <div className="pt-3 border-t border-jewelry-gray divide-y divide-jewelry-gray/50 text-sm max-h-72 overflow-y-auto">
@@ -251,7 +275,13 @@ const Caja = () => {
                                                         </p>
                                                         <p className="text-xs text-jewelry-light/60">{detalleMedio(m)}</p>
                                                     </div>
-                                                    <span className={`${t.color} whitespace-nowrap`}>{t.signo}{formatMoney(m.monto, m.moneda)}</span>
+                                                    <div className="flex items-start gap-1">
+                                                        <span className={`${t.color} whitespace-nowrap`}>{t.signo}{formatMoney(m.monto, m.moneda)}</span>
+                                                        <button onClick={() => imprimirMovimiento(m, config)} title="Imprimir comprobante"
+                                                            className="p-1 -mt-0.5 text-jewelry-light/40 hover:text-jewelry-gold" aria-label="Imprimir comprobante">
+                                                            <Printer size={14} />
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             );
                                         })}
